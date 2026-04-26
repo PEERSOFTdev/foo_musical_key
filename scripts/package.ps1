@@ -69,8 +69,23 @@ $packagePath = Join-Path $OutputDir "$baseName.fb2k-component"
 Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
 Remove-Item $packagePath -Force -ErrorAction SilentlyContinue
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath)
+$archive = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    Get-ChildItem $stageDir -Recurse -File | Sort-Object FullName | ForEach-Object {
+        $relativePath = $_.FullName.Substring($stageDir.Length + 1).Replace('\', '/')
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive,
+            $_.FullName,
+            $relativePath,
+            [System.IO.Compression.CompressionLevel]::Optimal
+        ) | Out-Null
+    }
+}
+finally {
+    $archive.Dispose()
+}
 Move-Item $zipPath $packagePath
 
 Remove-Item $stageDir -Recurse -Force
