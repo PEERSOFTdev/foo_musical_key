@@ -1,0 +1,7 @@
+{
+  "name": "foo-musical-key",
+  "version-string": "1.0.0",
+  "dependencies": [
+    "libkeyfinder"
+  ]
+}

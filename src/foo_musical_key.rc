@@ -1,0 +1,58 @@
+// Microsoft Visual C++ generated resource script.
+#include "resource.h"
+
+#define APSTUDIO_READONLY_SYMBOLS
+#include <winres.h>
+#undef APSTUDIO_READONLY_SYMBOLS
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+/////////////////////////////////////////////////////////////////////////////
+// Version
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,0,0,0
+ PRODUCTVERSION 1,0,0,0
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x2L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName",      "foobar2000 component"
+            VALUE "FileDescription",  "Musical Key Analyser for foobar2000"
+            VALUE "FileVersion",      "1.0.0.0"
+            VALUE "InternalName",     "foo_musical_key"
+            VALUE "LegalCopyright",   ""
+            VALUE "OriginalFilename", "foo_musical_key.dll"
+            VALUE "ProductName",      "Musical Key Analyser"
+            VALUE "ProductVersion",   "1.0.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// Dialog
+
+IDD_PREFERENCES DIALOGEX 0, 0, 260, 52
+STYLE DS_SETFONT | DS_FIXEDSYS | WS_CHILD | WS_DISABLED | DS_CONTROL
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "Key tag name:",    IDC_STATIC, 7, 9, 60, 8
+    EDITTEXT        IDC_TAG_NAME,       72, 7, 90, 12, ES_AUTOHSCROLL
+    LTEXT           "Key notation:",    IDC_STATIC, 7, 28, 60, 8
+    COMBOBOX        IDC_NOTATION,       72, 26, 90, 48,
+                    CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+END

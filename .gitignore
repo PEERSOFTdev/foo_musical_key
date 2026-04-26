@@ -1,0 +1,19 @@
+# Build output
+x64/
+Win32/
+Debug/
+Release/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+ipch/
+
+# vcpkg build cache (installed packages are project-local)
+vcpkg_installed/
+
+# Compiled resources
+*.aps

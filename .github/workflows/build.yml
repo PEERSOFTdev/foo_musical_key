@@ -1,0 +1,84 @@
+name: Build
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install WTL headers
+        shell: pwsh
+        run: |
+          # Download WTL 10.x via NuGet
+          $nuget = "$env:TEMP\nuget.exe"
+          Invoke-WebRequest "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile $nuget -UseBasicParsing
+          & $nuget install WTL -OutputDirectory "$env:TEMP\wtl_pkg" -NonInteractive | Out-Null
+
+          # Find the latest MSVC toolset atlmfc\include directory
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath  = & $vswhere -latest -products * `
+                       -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+                       -property installationPath
+          $msvcDir = Get-ChildItem "$vsPath\VC\Tools\MSVC" -Directory |
+                       Sort-Object Name -Descending | Select-Object -First 1
+          $atlmfcInclude = "$($msvcDir.FullName)\atlmfc\include"
+
+          # Copy WTL headers
+          $wtlPkg = (Get-ChildItem "$env:TEMP\wtl_pkg" -Directory | Select-Object -First 1).FullName
+          Copy-Item "$wtlPkg\lib\native\include\*" -Destination $atlmfcInclude -Force
+          Write-Host "WTL installed to: $atlmfcInclude"
+          Write-Host "  $(Get-ChildItem $atlmfcInclude -Filter 'atlapp.h' | Select-Object -ExpandProperty Name)"
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup vcpkg integration
+        shell: pwsh
+        run: |
+          $vcpkg = $env:VCPKG_INSTALLATION_ROOT
+          & "$vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          & "$vcpkg\vcpkg" integrate install
+          Write-Host "VCPKG_ROOT=$vcpkg"
+          echo "VCPKG_ROOT=$vcpkg" >> $env:GITHUB_ENV
+
+      - name: Build Release x64
+        shell: pwsh
+        run: |
+          msbuild foo_musical_key.sln `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=v143 `
+            /p:VcpkgEnableManifest=true `
+            /m /v:m /nologo
+
+      - name: Build Release Win32
+        shell: pwsh
+        run: |
+          msbuild foo_musical_key.sln `
+            /p:Configuration=Release `
+            /p:Platform=Win32 `
+            /p:PlatformToolset=v143 `
+            /p:VcpkgEnableManifest=true `
+            /m /v:m /nologo
+
+      - name: Upload x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: foo_musical_key-x64
+          path: x64/Release/foo_musical_key.dll
+
+      - name: Upload Win32 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: foo_musical_key-x86
+          path: Win32/Release/foo_musical_key.dll
