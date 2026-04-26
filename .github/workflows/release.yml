@@ -1,0 +1,96 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install WTL headers
+        shell: pwsh
+        run: |
+          $nuget = "$env:TEMP\nuget.exe"
+          Invoke-WebRequest "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile $nuget -UseBasicParsing
+          & $nuget install WTL -OutputDirectory "$env:TEMP\wtl_pkg" -NonInteractive | Out-Null
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+
+          $msvcDir = Get-ChildItem "$vsPath\VC\Tools\MSVC" -Directory |
+            Sort-Object Name -Descending |
+            Select-Object -First 1
+
+          $atlmfcInclude = "$($msvcDir.FullName)\atlmfc\include"
+          $wtlPkg = (Get-ChildItem "$env:TEMP\wtl_pkg" -Directory | Select-Object -First 1).FullName
+          Copy-Item "$wtlPkg\lib\native\include\*" -Destination $atlmfcInclude -Force
+
+      - name: Setup vcpkg integration
+        shell: pwsh
+        run: |
+          $vcpkg = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } elseif (Test-Path "C:\vcpkg") { "C:\vcpkg" } else { throw "vcpkg not found" }
+          & "$vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          & "$vcpkg\vcpkg" integrate install
+          "VCPKG_ROOT=$vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build Release x64
+        shell: pwsh
+        run: |
+          msbuild foo_musical_key.sln `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:PlatformToolset=v143 `
+            /p:VcpkgEnableManifest=true `
+            /m /v:m /nologo
+
+      - name: Build Release x86
+        shell: pwsh
+        run: |
+          msbuild foo_musical_key.sln `
+            /p:Configuration=Release `
+            /p:Platform=x86 `
+            /p:PlatformToolset=v143 `
+            /p:VcpkgEnableManifest=true `
+            /m /v:m /nologo
+
+      - name: Determine package version
+        id: version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.Substring(1) } else { "manual" }
+          "value=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Package component
+        shell: pwsh
+        run: |
+          .\scripts\package.ps1 -Version "${{ steps.version.outputs.value }}" -RequireBothArchitectures
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: foo_musical_key-package
+          path: dist\*.fb2k-component
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist\*.fb2k-component
+          generate_release_notes: true

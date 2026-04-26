@@ -3,6 +3,10 @@ x64/
 Win32/
 Debug/
 Release/
+Release FB2K/
+Debug FB2K/
+**/Release FB2K/
+**/Debug FB2K/
 
 # Visual Studio
 .vs/
@@ -14,6 +18,8 @@ ipch/
 
 # vcpkg build cache (installed packages are project-local)
 vcpkg_installed/
+dist/
+*.fb2k-component
 
 # Compiled resources
 *.aps
