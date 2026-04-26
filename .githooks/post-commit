@@ -1,0 +1,23 @@
+#!/bin/sh
+
+status="$(git log -1 --format=%G? HEAD 2>/dev/null)" || exit 0
+
+case "$status" in
+  G|U)
+    exit 0
+    ;;
+esac
+
+echo >&2 "ERROR: HEAD is not GPG-signed (status: $status). Undoing the commit."
+
+if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+  git reset --soft HEAD^ || {
+    echo >&2 "ERROR: Failed to undo unsigned commit. Please run: git reset --soft HEAD^"
+    exit 1
+  }
+else
+  echo >&2 "ERROR: Cannot automatically undo an unsigned root commit."
+  exit 1
+fi
+
+exit 1
