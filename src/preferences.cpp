@@ -31,9 +31,7 @@ public:
         PFC_ASSERT(m_wnd != nullptr);
     }
 
-    ~CKeyPreferences() {
-        if (m_wnd) { DestroyWindow(m_wnd); m_wnd = nullptr; }
-    }
+    ~CKeyPreferences() = default;
 
     // preferences_page_instance
     HWND     get_wnd()      override { return m_wnd; }
@@ -84,6 +82,9 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
                 (ctrl == IDC_NOTATION  && notif == CBN_SELCHANGE))
                 self->OnChanged();
         }
+        break;
+    case WM_NCDESTROY:
+        if (self) self->m_wnd = nullptr;
         break;
     }
     return FALSE;
