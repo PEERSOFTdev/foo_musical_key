@@ -55,6 +55,7 @@ public:
     void get_item_name(unsigned /*idx*/, pfc::string_base& out) override {
         out = "Detect key";
     }
+    double get_sort_priority() override { return 0; }
 };
 
 // ---------------------------------------------------------------------------
@@ -72,6 +73,7 @@ public:
     void get_item_name(unsigned /*idx*/, pfc::string_base& out) override {
         out = "Detect key and write tag to file";
     }
+    double get_sort_priority() override { return 1; }
 };
 
 static contextmenu_item_factory_t<key_context_detect>       g_item_detect;
