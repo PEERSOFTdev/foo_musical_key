@@ -19,6 +19,7 @@ key_detection_thread::key_detection_thread(
 void key_detection_thread::start(HWND parent) {
     const unsigned flags =
         threaded_process::flag_show_abort |
+        threaded_process::flag_show_progress |
         threaded_process::flag_show_item;
 
     threaded_process::g_run_modeless(
@@ -43,11 +44,12 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
 
         metadb_handle_ptr track = m_tracks[i];
 
-        // Update progress using the file path (safe without a titleformat script).
+        // Update item label and progress (set_progress after work so it reaches 100%).
         status.set_item_path(track->get_path());
-        status.set_progress(i, total);
 
         const KeyFinder::key_t key = detect_key(track, status, abort);
+
+        status.set_progress(i + 1, total);
 
         if (key != KeyFinder::SILENCE) {
             const char* key_str = key_to_string(key, notation);
