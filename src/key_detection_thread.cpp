@@ -89,19 +89,17 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
 
 void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
     if (!was_aborted && (m_silence_count > 0 || m_error_count > 0)) {
+        const size_t failed = m_silence_count + m_error_count;
         pfc::string8 msg;
-        msg << (m_silence_count + m_error_count)
-            << ((m_silence_count + m_error_count) == 1 ? " track" : " tracks")
-            << " could not be analysed:\n";
+        msg << pfc::format_uint(failed)
+            << (failed == 1 ? " track could not be analysed:" : " tracks could not be analysed:");
         if (m_silence_count > 0)
-            msg << "\u2022 " << m_silence_count
-                << (m_silence_count == 1 ? " track" : " tracks")
-                << " \u2014 no tonal content detected (silence)\n";
+            msg << "\n- " << pfc::format_uint(m_silence_count)
+                << (m_silence_count == 1 ? " track: no tonal content (silence)" : " tracks: no tonal content (silence)");
         if (m_error_count > 0)
-            msg << "\u2022 " << m_error_count
-                << (m_error_count == 1 ? " track" : " tracks")
-                << " \u2014 decode or I/O error (corrupt file or unsupported format)\n";
-        popup_message::g_show(msg, "Musical Key Analyser", popup_message::icon_error);
+            msg << "\n- " << pfc::format_uint(m_error_count)
+                << (m_error_count == 1 ? " track: decode or I/O error" : " tracks: decode or I/O error");
+        popup_message::g_show(msg.get_ptr(), "Musical Key Analyser", popup_message::icon_error);
     }
 
     if (was_aborted || m_detected == 0)
