@@ -7,12 +7,12 @@
 #include <SDK/coreDarkMode.h>
 
 namespace foo_musical_key {
-    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name, "INITIALKEY");
+    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name, "Initial Key");
     cfg_var_modern::cfg_int    cfg_notation(guid_cfg_notation, 0);
 }
 using namespace foo_musical_key;
 
-static constexpr char    kDefaultTagName[] = "INITIALKEY";
+static constexpr char    kDefaultTagName[] = "Initial Key";
 static constexpr int64_t kDefaultNotation  = 0;
 
 // ---------------------------------------------------------------------------

@@ -79,7 +79,7 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
             file_info_impl info;
             if (track->get_info(info)) {
                 pfc::string8 tag_name = foo_musical_key::cfg_tag_name.get();
-                if (tag_name.is_empty()) tag_name = "INITIALKEY";
+                if (tag_name.is_empty()) tag_name = "Initial Key";
                 info.meta_set(tag_name, key_str);
                 m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
             }

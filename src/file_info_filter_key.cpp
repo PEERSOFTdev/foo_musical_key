@@ -10,7 +10,7 @@ file_info_filter_key::file_info_filter_key(
     m_tracks.add_items(tracks);
     m_tag_name = foo_musical_key::cfg_tag_name.get();
     if (m_tag_name.is_empty())
-        m_tag_name = "INITIALKEY";
+        m_tag_name = "Initial Key";
 }
 
 bool file_info_filter_key::apply_filter(
