@@ -49,38 +49,58 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
         status.set_progress(i, total);
         status.set_progress_secondary(0, 1);  // reset secondary before decode
 
-        const KeyFinder::key_t key = detect_key(track, status, abort);
+        KeyFinder::key_t key = KeyFinder::SILENCE;
+        try {
+            key = detect_key(track, status, abort);
+        }
+        catch (const foobar2000_io::exception_aborted&) {
+            throw;  // re-throw abort so the threaded process can stop cleanly
+        }
+        catch (const std::exception&) {
+            ++m_error_count;
+            status.set_progress(i + 1, total);
+            continue;
+        }
 
         status.set_progress(i + 1, total);
 
-        if (key != KeyFinder::SILENCE) {
-            const char* key_str = key_to_string(key, notation);
-            m_key_strings.set_item(i, key_str);
-            ++m_detected;
+        if (key == KeyFinder::SILENCE) {
+            ++m_silence_count;
+            continue;
+        }
 
-            if (!m_write_to_file && m_hint_list.is_valid()) {
-                // Build a file_info with the key tag inserted and push it as a
-                // forced hint (bypasses last-modified check, always applied).
-                file_info_impl info;
-                if (track->get_info(info)) {
-                    pfc::string8 tag_name = foo_musical_key::cfg_tag_name.get();
-                    if (tag_name.is_empty()) tag_name = "INITIALKEY";
-                    info.meta_set(tag_name, key_str);
-                    m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
-                }
+        const char* key_str = key_to_string(key, notation);
+        m_key_strings.set_item(i, key_str);
+        ++m_detected;
+
+        if (!m_write_to_file && m_hint_list.is_valid()) {
+            // Build a file_info with the key tag inserted and push it as a
+            // forced hint (bypasses last-modified check, always applied).
+            file_info_impl info;
+            if (track->get_info(info)) {
+                pfc::string8 tag_name = foo_musical_key::cfg_tag_name.get();
+                if (tag_name.is_empty()) tag_name = "INITIALKEY";
+                info.meta_set(tag_name, key_str);
+                m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
             }
         }
     }
 }
 
 void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
-    const t_size total  = m_tracks.get_count();
-    const t_size failed = total - m_detected;
-
-    if (!was_aborted && failed > 0) {
+    if (!was_aborted && (m_silence_count > 0 || m_error_count > 0)) {
         pfc::string8 msg;
-        msg << failed << (failed == 1 ? " track" : " tracks")
-            << " could not be analysed (silence, decode error, or unsupported format).";
+        msg << (m_silence_count + m_error_count)
+            << ((m_silence_count + m_error_count) == 1 ? " track" : " tracks")
+            << " could not be analysed:\n";
+        if (m_silence_count > 0)
+            msg << "\u2022 " << m_silence_count
+                << (m_silence_count == 1 ? " track" : " tracks")
+                << " \u2014 no tonal content detected (silence)\n";
+        if (m_error_count > 0)
+            msg << "\u2022 " << m_error_count
+                << (m_error_count == 1 ? " track" : " tracks")
+                << " \u2014 decode or I/O error (corrupt file or unsupported format)\n";
         popup_message::g_show(msg, "Musical Key Analyser", popup_message::icon_error);
     }
 
