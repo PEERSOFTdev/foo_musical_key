@@ -74,6 +74,16 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
 }
 
 void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
+    const t_size total  = m_tracks.get_count();
+    const t_size failed = total - m_detected;
+
+    if (!was_aborted && failed > 0) {
+        pfc::string8 msg;
+        msg << failed << (failed == 1 ? " track" : " tracks")
+            << " could not be analysed (silence, decode error, or unsupported format).";
+        popup_message::g_show(msg, "Musical Key Analyser", popup_message::icon_error);
+    }
+
     if (was_aborted || m_detected == 0)
         return;
 
