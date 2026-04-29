@@ -10,6 +10,11 @@ KeyFinder::key_t detect_key(
     abort_callback&              abort)
 {
     try {
+        // Get track length for secondary-bar denominator.
+        file_info_impl info;
+        track->get_info(info);
+        const double track_length = info.get_length();
+
         input_helper decoder;
         decoder.open(nullptr, track, input_flag_simpledecode, abort);
 
@@ -17,11 +22,17 @@ KeyFinder::key_t detect_key(
         audio_chunk_impl_temporary chunk;
         bool initialized = false;
 
+        unsigned int total_samples    = 0;
+        unsigned int samples_decoded  = 0;
+
         while (decoder.run(chunk, abort)) {
             if (!initialized) {
                 audio.setChannels(chunk.get_channels());
                 audio.setFrameRate(chunk.get_srate());
                 initialized = true;
+                // Estimate total multi-channel samples from metadata length.
+                total_samples = static_cast<unsigned int>(
+                    track_length * chunk.get_srate() * chunk.get_channels());
             }
 
             const audio_sample* data        = chunk.get_data();
@@ -41,6 +52,10 @@ KeyFinder::key_t detect_key(
                 audio.setSampleAtWriteIterator(static_cast<double>(data[i]) * 32768.0);
                 audio.advanceWriteIterator();
             }
+
+            samples_decoded += new_samples;
+            if (total_samples > 0)
+                status.set_progress_secondary(samples_decoded, total_samples);
         }
 
         if (!initialized) {
