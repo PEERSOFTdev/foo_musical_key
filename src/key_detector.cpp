@@ -35,8 +35,8 @@ KeyFinder::key_t detect_key(
         }
 
         const audio_sample* data        = chunk.get_data();
-        const t_uint32      frames      = chunk.get_sample_count();
-        const t_uint32      channels    = chunk.get_channels();
+        const t_uint32      frames      = static_cast<t_uint32>(chunk.get_sample_count());
+        const t_uint32      channels    = static_cast<t_uint32>(chunk.get_channels());
         const unsigned int  new_samples = frames * channels;
 
         const unsigned int old_count = audio.getSampleCount();
