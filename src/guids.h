@@ -23,3 +23,7 @@ static constexpr GUID guid_cfg_tag_name =
 // cfg_var: key notation (int, 0=Standard 1=Camelot 2=OpenKey)
 static constexpr GUID guid_cfg_notation =
     { 0x70a12eb6, 0x89c7, 0x42d1, { 0xaf, 0x85, 0x09, 0x64, 0x90, 0xbb, 0x4d, 0xe1 } };
+
+// Context menu item: "Detect key manually"
+static constexpr GUID guid_menu_detect_manual =
+    { 0xb7f4c2d3, 0x9a1e, 0x4b56, { 0xaa, 0x5f, 0x12, 0x78, 0x3c, 0x4e, 0x9d, 0x01 } };

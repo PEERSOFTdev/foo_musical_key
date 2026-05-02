@@ -2,6 +2,7 @@
 #include "contextmenu.h"
 #include "guids.h"
 #include "key_detection_thread.h"
+#include "manual_key_dialog.h"
 
 // ---------------------------------------------------------------------------
 // Context menu group: "Musical Key Analyser"
@@ -78,3 +79,41 @@ public:
 
 static contextmenu_item_factory_t<key_context_detect>       g_item_detect;
 static contextmenu_item_factory_t<key_context_detect_write> g_item_detect_write;
+
+// ---------------------------------------------------------------------------
+// Item 2: "Detect key manually…" — single-track MIDI-assisted dialog
+// ---------------------------------------------------------------------------
+class key_context_manual : public contextmenu_item_simple {
+public:
+    GUID get_parent() override { return guid_context_menu_group; }
+
+    unsigned get_num_items() override { return 1; }
+
+    GUID get_item_guid(unsigned idx) override {
+        if (idx == 0) return guid_menu_detect_manual;
+        return pfc::guid_null;
+    }
+
+    void get_item_name(unsigned /*idx*/, pfc::string_base& out) override {
+        out = "Detect key manually\u2026";
+    }
+
+    bool get_item_description(unsigned /*idx*/, pfc::string_base& out) override {
+        out = "Play notes on your keyboard to detect the key of the selected track by ear.";
+        return true;
+    }
+
+    double get_sort_priority() override { return 2; }
+
+    void context_command(
+        unsigned            idx,
+        metadb_handle_list_cref tracks,
+        const GUID&         /*caller*/) override
+    {
+        if (idx != 0) return;
+        if (tracks.get_count() != 1) return;  // single track only
+        ShowManualKeyDialog(core_api::get_main_window(), tracks[0]);
+    }
+};
+
+static contextmenu_item_factory_t<key_context_manual> g_item_manual;

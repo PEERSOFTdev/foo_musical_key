@@ -11,8 +11,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 // Version
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -29,12 +29,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "foobar2000 component"
             VALUE "FileDescription",  "Musical Key Analyser for foobar2000"
-            VALUE "FileVersion",      "1.0.0.0"
+            VALUE "FileVersion",      "1.1.0.0"
             VALUE "InternalName",     "foo_musical_key"
             VALUE "LegalCopyright",   ""
             VALUE "OriginalFilename", "foo_musical_key.dll"
             VALUE "ProductName",      "Musical Key Analyser"
-            VALUE "ProductVersion",   "1.0.0.0"
+            VALUE "ProductVersion",   "1.1.0.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -55,4 +55,30 @@ BEGIN
     LTEXT           "Key notation:",    IDC_STATIC, 7, 28, 60, 8
     COMBOBOX        IDC_NOTATION,       72, 26, 90, 48,
                     CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+END
+
+IDD_MANUAL_KEY DIALOGEX 0, 0, 352, 165
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Manual Key Detection"
+FONT 8, "MS Shell Dlg"
+BEGIN
+    LTEXT           "Play notes with the keyboard piano below while the track plays. Left/Right arrows cycle all 24 keys (and play each tonic chord). Enter = confirm, Escape = cancel.",
+                    IDC_STATIC, 7, 7, 338, 24, SS_NOPREFIX
+    LTEXT           "Detected key:", IDC_STATIC, 7, 38, 55, 8
+    LTEXT           "", IDC_KEY_DISPLAY, 65, 36, 150, 14,
+                    SS_CENTER | SS_NOPREFIX | WS_BORDER
+    LTEXT           "Notes played:", IDC_STATIC, 7, 56, 55, 8
+    LTEXT           "", IDC_NOTES_PLAYED, 65, 56, 230, 8, SS_NOPREFIX
+    PUSHBUTTON      "Clear (Del)", IDC_CLEAR_NOTES, 300, 52, 45, 14
+    GROUPBOX        "Keyboard layout", IDC_STATIC, 7, 74, 338, 68
+    LTEXT           "Home row:  Z X C V B N M  =  C D E F G A B (octave 4)",
+                    IDC_STATIC, 14, 85, 324, 8, SS_NOPREFIX
+    LTEXT           "               S D   G H J   =  C# D#  F# G# A#",
+                    IDC_STATIC, 14, 96, 324, 8, SS_NOPREFIX
+    LTEXT           "Top row:    Q W E R T Y U  =  C D E F G A B (octave 5)",
+                    IDC_STATIC, 14, 107, 324, 8, SS_NOPREFIX
+    LTEXT           "               2 3   5 6 7   =  C# D#  F# G# A#",
+                    IDC_STATIC, 14, 118, 324, 8, SS_NOPREFIX
+    DEFPUSHBUTTON   "OK", IDOK, 238, 147, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 294, 147, 51, 14
 END
