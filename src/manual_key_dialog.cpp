@@ -70,9 +70,12 @@ static void update_display(HWND hDlg, DlgState* s) {
 
     pfc::stringcvt::string_wide_from_utf8 label_w(label ? label : "");
     SetDlgItemTextW(hDlg, IDC_KEY_DISPLAY, label_w);
-    NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,
+    // EVENT_SYSTEM_ALERT announces to screen readers (e.g. NVDA) regardless
+    // of focus. Using a STATIC (LTEXT) control means the accessible name IS
+    // the window text, so the reader speaks the full string — no text-diff.
+    NotifyWinEvent(EVENT_SYSTEM_ALERT,
                    GetDlgItem(hDlg, IDC_KEY_DISPLAY),
-                   OBJID_WINDOW, CHILDID_SELF);
+                   OBJID_CLIENT, CHILDID_SELF);
 
     // Notes played histogram summary
     static const char* const kNoteNames[12] = {

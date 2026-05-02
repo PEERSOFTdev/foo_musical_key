@@ -11,8 +11,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 // Version
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,1,1,0
- PRODUCTVERSION 1,1,1,0
+ FILEVERSION 1,1,2,0
+ PRODUCTVERSION 1,1,2,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -29,12 +29,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "foobar2000 component"
             VALUE "FileDescription",  "Musical Key Analyser for foobar2000"
-            VALUE "FileVersion",      "1.1.1.0"
+            VALUE "FileVersion",      "1.1.2.0"
             VALUE "InternalName",     "foo_musical_key"
             VALUE "LegalCopyright",   ""
             VALUE "OriginalFilename", "foo_musical_key.dll"
             VALUE "ProductName",      "Musical Key Analyser"
-            VALUE "ProductVersion",   "1.1.1.0"
+            VALUE "ProductVersion",   "1.1.2.0"
         END
     END
     BLOCK "VarFileInfo"
@@ -65,8 +65,8 @@ BEGIN
     LTEXT           "Play notes with the keyboard piano below while the track plays. Left/Right arrows cycle all 24 keys (and play each tonic chord). Enter = confirm, Escape = cancel.",
                     IDC_STATIC, 7, 7, 338, 24, SS_NOPREFIX
     LTEXT           "Detected key:", IDC_STATIC, 7, 38, 55, 8
-    EDITTEXT        IDC_KEY_DISPLAY, 65, 36, 150, 14,
-                    ES_READONLY | ES_CENTER | WS_TABSTOP | WS_BORDER
+    LTEXT           "", IDC_KEY_DISPLAY, 65, 36, 150, 14,
+                    SS_CENTER | SS_NOPREFIX | WS_TABSTOP | WS_BORDER
     LTEXT           "Notes played:", IDC_STATIC, 7, 56, 55, 8
     LTEXT           "", IDC_NOTES_PLAYED, 65, 56, 230, 8, SS_NOPREFIX
     PUSHBUTTON      "Clear (Del)", IDC_CLEAR_NOTES, 300, 52, 45, 14
