@@ -13,16 +13,20 @@
 static int vk_to_midi(UINT vk) {
     // clang-format off
     static const struct { UINT vk; int note; } kMap[] = {
-        // Home row white keys: Z X C V B N M  = C4 D4 E4 F4 G4 A4 B4
+        // Home row white keys: Z X C V B N M , . /  = C4..E5
         { 'Z', 60 }, { 'X', 62 }, { 'C', 64 }, { 'V', 65 },
         { 'B', 67 }, { 'N', 69 }, { 'M', 71 },
-        // Home row black keys: S D   G H J    = C#4 D#4  F#4 G#4 A#4
+        { VK_OEM_COMMA,  72 }, { VK_OEM_PERIOD, 74 }, { VK_OEM_2, 76 },
+        // Home row black keys: S D G H J L ;  = C#4 D#4 F#4 G#4 A#4 C#5 D#5
         { 'S', 61 }, { 'D', 63 }, { 'G', 66 }, { 'H', 68 }, { 'J', 70 },
-        // Top row white keys:  Q W E R T Y U  = C5 D5 E5 F5 G5 A5 B5
+        { 'L', 73 }, { VK_OEM_1, 75 },
+        // Top row white keys: Q W E R T Y U I O P  = C5..E6
         { 'Q', 72 }, { 'W', 74 }, { 'E', 76 }, { 'R', 77 },
         { 'T', 79 }, { 'Y', 81 }, { 'U', 83 },
-        // Top row black keys:  2 3   5 6 7    = C#5 D#5  F#5 G#5 A#5
+        { 'I', 84 }, { 'O', 86 }, { 'P', 88 },
+        // Top row black keys: 2 3 5 6 7 9 0  = C#5 D#5 F#5 G#5 A#5 C#6 D#6
         { '2', 73 }, { '3', 75 }, { '5', 78 }, { '6', 80 }, { '7', 82 },
+        { '9', 85 }, { '0', 87 },
     };
     // clang-format on
     for (auto& e : kMap)
@@ -66,6 +70,9 @@ static void update_display(HWND hDlg, DlgState* s) {
 
     pfc::stringcvt::string_wide_from_utf8 label_w(label ? label : "");
     SetDlgItemTextW(hDlg, IDC_KEY_DISPLAY, label_w);
+    NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,
+                   GetDlgItem(hDlg, IDC_KEY_DISPLAY),
+                   OBJID_WINDOW, CHILDID_SELF);
 
     // Notes played histogram summary
     static const char* const kNoteNames[12] = {
@@ -84,14 +91,22 @@ static void update_display(HWND hDlg, DlgState* s) {
 }
 
 // Play the tonic triad for the given key_t (0..23) using the MIDI output.
+// Played in octave 4 and doubled in octave 5 for audibility over loud music.
 static void play_triad(DlgState* s, int key_t) {
     s->midi.AllNotesOff();
     const int pitch_class = (key_t / 2 + 9) % 12;  // A=9 is key_t 0
-    const int root  = 48 + pitch_class;              // octave 3
+    const int root4 = 60 + pitch_class;              // octave 4
+    const int root5 = 72 + pitch_class;              // octave 5 (doubling)
     const bool minor = (key_t % 2) == 1;
-    s->midi.NoteOn(root,           80);
-    s->midi.NoteOn(root + (minor ? 3 : 4), 65);
-    s->midi.NoteOn(root + 7,       65);
+    const int third = minor ? 3 : 4;
+    // Octave 4
+    s->midi.NoteOn(root4,         100);
+    s->midi.NoteOn(root4 + third,  85);
+    s->midi.NoteOn(root4 + 7,      85);
+    // Octave 5 doubling
+    s->midi.NoteOn(root5,          85);
+    s->midi.NoteOn(root5 + third,  70);
+    s->midi.NoteOn(root5 + 7,      70);
 }
 
 static void cycle_key(HWND hDlg, DlgState* s, int delta) {
