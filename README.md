@@ -40,6 +40,7 @@ Press keyboard keys to play notes or chords through Windows MIDI output:
 | `2`–`7` | C#5–A5 (black keys row 2) |
 
 `Left`/`Right` arrow — step through all 24 musical keys (A major → A minor → Bb major … covering every root in major and minor), playing each key's tonic chord so you can hear it.
+`Del` / `Backspace` / **Clear** button — reset all played notes and return to automatic inference. Useful when you want to start over after playing wrong notes, or to release the key locked in by Left/Right and let the algorithm infer again from fresh input.
 `Enter` — confirm detected key to the DB.  `Escape` — cancel.
 
 ### Preferences

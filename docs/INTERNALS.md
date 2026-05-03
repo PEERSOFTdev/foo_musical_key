@@ -75,6 +75,7 @@ Implementation notes:
 - `src/midi_output.cpp` wraps the Win32 `midiOutOpen` / `midiOutShortMsg` API.
 - `src/key_profile.h` implements the Krumhansl-Schmuckler key-finding algorithm over a 12-bin pitch-class histogram accumulated from the notes the user plays.
 - The detected key is displayed in a static control (`LTEXT`) and announced via `NotifyWinEvent(EVENT_SYSTEM_ALERT, ...)` so screen readers (NVDA, JAWS) speak it aloud.
+- The **Clear (Del)** button (also `VK_DELETE` / `VK_BACK`) resets the histogram, stops all playing notes, and returns to automatic inference mode. This is useful when the user plays incorrect notes and wants to start fresh, or when they have used Left/Right to lock in a key and want to return to algorithm-driven inference.
 - Pressing **OK** / `Enter` commits the detected key to the DB using a `metadb_hint_list_v3` hint.
 
 ### 5. Write-to-file path
