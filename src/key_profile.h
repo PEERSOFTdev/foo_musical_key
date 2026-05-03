@@ -3,8 +3,38 @@
 #include <cmath>
 #include <limits>
 
-// Krumhansl-Schmuckler tone profiles (starting from C, index 0 = C unison).
-// Source: Krumhansl (1990), "Cognitive Foundations of Musical Pitch".
+// Krumhansl-Schmuckler key-finding algorithm
+// ===========================================
+// This algorithm assigns a musical key to a piece by correlating its
+// pitch-class histogram against empirically-derived "key profiles".
+//
+// Step 1 – pitch-class histogram
+//   Build a 12-element vector x[0..11] (C=0, C#=1, ..., B=11) where each
+//   bin accumulates the duration or count of notes at that pitch class.
+//   (The manual dialog uses note-press counts; key_detector.cpp uses a PCM
+//   chromagram produced by libkeyfinder.)
+//
+// Step 2 – key profiles
+//   Krumhansl & Kessler (1982) measured how well each of the 12 pitch
+//   classes "fit" a given key context via listener probing experiments.
+//   The resulting 12-element reference vectors are stored below starting
+//   from C (index 0 = tonic, 1 = minor-second, ..., 11 = major-seventh).
+//
+// Step 3 – Pearson correlation
+//   For each of the 24 keys (12 roots x major/minor), rotate the profile
+//   to the target root and compute the Pearson correlation coefficient r
+//   with the histogram:
+//
+//     r = sum((x_i - x_mean)(p_i - p_mean))
+//         / sqrt( sum((x_i - x_mean)^2) * sum((p_i - p_mean)^2) )
+//
+//   r ranges from -1 (anticorrelated) to +1 (identical distribution).
+//   The key yielding the highest r is the best match.
+//
+// Reference: Carol L. Krumhansl, "Cognitive Foundations of Musical Pitch",
+//            Oxford University Press, 1990. Chapters 4-5.
+// See also:  https://rnhart.net/articles/key-finding/
+//            A clear visual walk-through with interactive profile plots.
 static constexpr float kKsMajor[12] = {
     6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f,
     2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f

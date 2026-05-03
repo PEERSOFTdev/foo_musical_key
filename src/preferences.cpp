@@ -7,12 +7,11 @@
 #include <SDK/coreDarkMode.h>
 
 namespace foo_musical_key {
-    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name, "Initial Key");
+    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name, kDefaultTagName);
     cfg_var_modern::cfg_int    cfg_notation(guid_cfg_notation, 0);
 }
 using namespace foo_musical_key;
 
-static constexpr char    kDefaultTagName[] = "Initial Key";
 static constexpr int64_t kDefaultNotation  = 0;
 
 // ---------------------------------------------------------------------------
@@ -139,7 +138,10 @@ public:
     const char* get_name() override { return "Musical Key Analyser"; }
     GUID get_guid()        override { return guid_preferences_page; }
     GUID get_parent_guid() override { return guid_tools; }
-    bool get_help_url(pfc::string_base&) override { return false; }
+    bool get_help_url(pfc::string_base& out) override {
+        out = "https://github.com/PEERSOFTdev/foo_musical_key";
+        return true;
+    }
 
     preferences_page_instance::ptr instantiate(
         HWND parent, preferences_page_callback::ptr callback) override {

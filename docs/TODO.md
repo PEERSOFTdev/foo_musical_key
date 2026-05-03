@@ -4,8 +4,9 @@ This is the project backlog for `foo_musical_key`.
 
 ## Near term
 
-- [ ] Add a post-run summary dialog with counts for detected, skipped, and failed tracks.
-- [ ] Distinguish decode failures from "no usable key detected".
+- [x] Add a post-run summary dialog with counts for detected, skipped, and failed tracks.
+- [x] Distinguish decode failures from "no usable key detected".
+- [x] Manual key detection via MIDI piano keyboard dialog.
 - [ ] Expose a confidence threshold or "do not write uncertain results" option.
 - [ ] Add tests or fixture-based validation for notation mapping and tag write behavior.
 - [ ] Improve README with screenshots once the UI stabilizes.

@@ -222,7 +222,7 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
                     file_info_impl info;
                     if (s->track->get_info(info)) {
                         pfc::string8 tag_name = foo_musical_key::cfg_tag_name.get();
-                        if (tag_name.is_empty()) tag_name = "Initial Key";
+                        if (tag_name.is_empty()) tag_name = foo_musical_key::kDefaultTagName;
                         info.meta_set(tag_name, key_str);
                         metadb_hint_list_v3::ptr hints = metadb_hint_list_v3::create();
                         hints->add_hint_forced(s->track, info,
