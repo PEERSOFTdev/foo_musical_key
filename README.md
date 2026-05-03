@@ -39,8 +39,7 @@ Press keyboard keys to play notes or chords through Windows MIDI output:
 | `Q`–`U` | C#4–A4 (black keys row 1) |
 | `2`–`7` | C#5–A5 (black keys row 2) |
 
-`Left`/`Right` arrow — cycle chord modes (none, major, minor, dominant 7th).
-`Up`/`Down` arrow — cycle notation display.
+`Left`/`Right` arrow — step through all 24 musical keys (A major → A minor → Bb major … covering every root in major and minor), playing each key's tonic chord so you can hear it.
 `Enter` — confirm detected key to the DB.  `Escape` — cancel.
 
 ### Preferences
