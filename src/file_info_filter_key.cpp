@@ -13,6 +13,16 @@ file_info_filter_key::file_info_filter_key(
         m_tag_name = foo_musical_key::kDefaultTagName;
 }
 
+file_info_filter_key::file_info_filter_key(
+    metadb_handle_list_cref      tracks,
+    const pfc::string_list_impl& key_strings,
+    const char*                  tag_name)
+    : m_keys(key_strings)
+{
+    m_tracks.add_items(tracks);
+    m_tag_name = (tag_name && *tag_name) ? tag_name : foo_musical_key::kDefaultTagName;
+}
+
 bool file_info_filter_key::apply_filter(
     metadb_handle_ptr location,
     t_filestats        /*stats*/,

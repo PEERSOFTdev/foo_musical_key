@@ -6,9 +6,17 @@
 class file_info_filter_key : public file_info_filter {
 public:
     // tracks must be sorted (same order as the m_handles list passed to update_info_async).
+    // Uses cfg_tag_name at construction time.
     file_info_filter_key(
-        metadb_handle_list_cref  tracks,
+        metadb_handle_list_cref      tracks,
         const pfc::string_list_impl& key_strings);
+
+    // Overload with an explicit tag name — use this when the caller has already
+    // snapshotted the tag name to avoid a race with preference changes.
+    file_info_filter_key(
+        metadb_handle_list_cref      tracks,
+        const pfc::string_list_impl& key_strings,
+        const char*                  tag_name);
 
     bool apply_filter(metadb_handle_ptr location, t_filestats stats, file_info& info) override;
 

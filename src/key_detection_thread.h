@@ -17,9 +17,17 @@ private:
 
     // Results from run(), consumed in on_done()
     size_t                        m_detected      = 0;
+    size_t                        m_skipped_count = 0;  // skip_existing: tag already present
     size_t                        m_silence_count = 0;  // decoded OK, no tonal content
     size_t                        m_error_count   = 0;  // decode/open exception
 
     // Hint list built in run(), committed in on_done()
     metadb_hint_list_v3::ptr      m_hint_list;
+
+    // Detected key strings parallel to m_tracks (empty = not detected); used for auto-write
+    pfc::string_list_impl         m_key_strings;
+
+    // Snapshotted at run() time so on_done() uses the same configuration
+    pfc::string8                  m_tag_name_snapshot;
+    bool                          m_auto_write_snapshot = false;
 };
