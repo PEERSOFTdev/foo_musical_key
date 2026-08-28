@@ -54,6 +54,21 @@ static KeyNotation current_notation() {
     return static_cast<KeyNotation>(static_cast<int>(foo_musical_key::cfg_notation.get()));
 }
 
+// Resolves the key to a string using the current notation.
+// For Custom notation, loads cfg_custom_codes and copies the result into out_storage;
+// caller must keep out_storage alive while using the returned pointer.
+static const char* key_to_string_current(KeyFinder::key_t key, pfc::string8& out_storage) {
+    const KeyNotation notation = current_notation();
+    if (notation != KeyNotation::Custom)
+        return key_to_string(key, notation);
+    pfc::string8 codes[25];
+    foo_musical_key::get_custom_codes(codes);
+    const char* ptrs[25];
+    for (int i = 0; i < 25; ++i) ptrs[i] = codes[i].get_ptr();
+    out_storage = key_to_string(key, notation, ptrs);
+    return out_storage.get_ptr();
+}
+
 static void update_display(HWND hDlg, DlgState* s) {
     // Determine the current key to show
     KeyFinder::key_t key;
@@ -63,10 +78,11 @@ static void update_display(HWND hDlg, DlgState* s) {
         key = best_key_from_histogram(s->histogram);
 
     const char* label;
+    pfc::string8 label_storage;
     if (key == KeyFinder::SILENCE)
         label = "(none)";
     else
-        label = key_to_string(key, current_notation());
+        label = key_to_string_current(key, label_storage);
 
     pfc::stringcvt::string_wide_from_utf8 label_w(label ? label : "");
     SetDlgItemTextW(hDlg, IDC_KEY_DISPLAY, label_w);
@@ -217,7 +233,8 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
                 key = best_key_from_histogram(s->histogram);
 
             if (key != KeyFinder::SILENCE) {
-                const char* key_str = key_to_string(key, current_notation());
+                pfc::string8 key_str_storage;
+                const char* key_str = key_to_string_current(key, key_str_storage);
                 if (key_str && *key_str) {
                     file_info_impl info;
                     if (s->track->get_info(info)) {

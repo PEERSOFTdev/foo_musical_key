@@ -5,17 +5,108 @@
 #include "key_notations.h"
 #include <SDK/cfg_var.h>
 #include <SDK/coreDarkMode.h>
+#include <thread>
+#include <algorithm>
 
 namespace foo_musical_key {
-    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name, kDefaultTagName);
-    cfg_var_modern::cfg_int    cfg_notation(guid_cfg_notation, 0);
+    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name,           kDefaultTagName);
+    cfg_var_modern::cfg_int    cfg_notation(guid_cfg_notation,            0);
+    cfg_var_modern::cfg_int    cfg_skip_existing(guid_cfg_skip_existing,  0);
+    cfg_var_modern::cfg_int    cfg_auto_write(guid_cfg_auto_write,        0);
+    cfg_var_modern::cfg_int    cfg_analysis_threads(guid_cfg_analysis_threads, 0);
+    cfg_var_modern::cfg_string cfg_custom_codes(guid_cfg_custom_codes,    "");
+
+    // Migration sentinel — stored as int (0 = not yet migrated, 1 = done)
+    static cfg_var_modern::cfg_int cfg_notation_migrated(guid_cfg_notation_migrated, 0);
+
+    int compute_thread_count() {
+        int64_t stored = cfg_analysis_threads.get();
+        if (stored <= 0) {
+            // Auto: cap at 8 — each worker holds a full track in memory,
+            // so hardware_concurrency() can easily exhaust RAM for large files.
+            int hw = static_cast<int>(std::thread::hardware_concurrency());
+            int auto_cap = (hw > 0 ? hw : 1);
+            return auto_cap < 8 ? auto_cap : 8;
+        }
+        return static_cast<int>(std::min<int64_t>(stored, 64));
+    }
+
+    void get_custom_codes(pfc::string8 out[25]) {
+        pfc::string8 raw = cfg_custom_codes.get();
+        const char* p    = raw.get_ptr();
+        int idx = 0;
+        while (idx < 25) {
+            const char* tab = strchr(p, '\t');
+            if (!tab) {
+                out[idx++] = pfc::string8(p);
+                break;
+            }
+            out[idx++] = pfc::string8(p, static_cast<t_size>(tab - p));
+            p = tab + 1;
+        }
+        while (idx < 25) out[idx++] = pfc::string8();
+    }
 }
+
 using namespace foo_musical_key;
 
-static constexpr int64_t kDefaultNotation  = 0;
+// ---------------------------------------------------------------------------
+// One-time notation index migration (v1.2.0)
+// Old values: 0=Standard, 1=Camelot, 2=OpenKey
+// New values: 0=Standard(flats), 1=Standard(sharps), 2=Camelot, 3=OpenKey, 4=Custom
+// Must run at component init so detection paths see the correct value regardless
+// of whether the Preferences page has ever been opened.
+// ---------------------------------------------------------------------------
+class notation_migration_t : public initquit {
+public:
+    void on_init() override {
+        if (cfg_notation_migrated.get() == 0) {
+            int64_t n = cfg_notation.get();
+            if (n == 1) cfg_notation = 2;
+            else if (n == 2) cfg_notation = 3;
+            cfg_notation_migrated = 1;
+        }
+    }
+    void on_quit() override {}
+};
+static service_factory_single_t<notation_migration_t> g_notation_migration;
 
 // ---------------------------------------------------------------------------
-// Preferences page instance — ATL-free, raw Win32 dialog
+// Grid slot <-> key_t mapping
+// Slots 0-11:  major keys  key_t 0,2,4,6,8,10,12,14,16,18,20,22
+// Slots 12-23: minor keys  key_t 1,3,5,7,9,11,13,15,17,19,21,23
+// Slot 24:     silence
+// ---------------------------------------------------------------------------
+static int grid_slot_to_key_t(int slot) {
+    if (slot < 12)  return slot * 2;
+    if (slot < 24)  return (slot - 12) * 2 + 1;
+    return 24; // silence sentinel
+}
+
+// Canonical label for each grid slot (shown as static text left of each edit)
+static const char* const kSlotLabels[25] = {
+    "A","Bb","B","C","Db","D","Eb","E","F","Gb","G","Ab",
+    "Am","Bbm","Bm","Cm","Dbm","Dm","Ebm","Em","Fm","Gbm","Gm","Abm",
+    "(silence)"
+};
+
+// ---------------------------------------------------------------------------
+// Helper: UTF-8 <-> WCHAR for dialog items
+// ---------------------------------------------------------------------------
+static void SetItemUtf8(HWND wnd, int id, const char* text) {
+    pfc::stringcvt::string_wide_from_utf8 w(text);
+    SetDlgItemTextW(wnd, id, w);
+}
+
+static pfc::string8 GetItemUtf8(HWND wnd, int id) {
+    wchar_t buf[256] = {};
+    GetDlgItemTextW(wnd, id, buf, 256);
+    pfc::stringcvt::string_utf8_from_wide u(buf);
+    return pfc::string8(u.get_ptr());
+}
+
+// ---------------------------------------------------------------------------
+// Preferences page instance
 // ---------------------------------------------------------------------------
 class CKeyPreferences : public preferences_page_instance {
 public:
@@ -30,24 +121,59 @@ public:
         PFC_ASSERT(m_wnd != nullptr);
     }
 
-    ~CKeyPreferences() = default;
-
-    // preferences_page_instance
-    HWND     get_wnd()      override { return m_wnd; }
-    t_uint32 get_state()    override;
-    void     apply()        override;
-    void     reset()        override;
+    HWND     get_wnd()   override { return m_wnd; }
+    t_uint32 get_state() override;
+    void     apply()     override;
+    void     reset()     override;
 
 private:
-    bool HasChanged() const;
+    bool HasChanged();  // reads dialog state via HWND, not logically mutating
     void OnChanged() { m_callback->on_state_changed(); }
+    void UpdateCustomGridEnabled();
+    void LoadPresetIntoGrid(int preset_idx);
+    void ReadCustomCodesFromGrid(pfc::string8 codes[25]);
 
     static INT_PTR CALLBACK DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
 
-    preferences_page_callback::ptr  m_callback;
-    HWND                            m_wnd;
-    fb2k::CCoreDarkModeHooks        m_dark;
+    preferences_page_callback::ptr m_callback;
+    HWND                           m_wnd;
+    fb2k::CCoreDarkModeHooks       m_dark;
 };
+
+void CKeyPreferences::UpdateCustomGridEnabled() {
+    int sel = static_cast<int>(SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_GETCURSEL, 0, 0));
+    bool custom = (sel == static_cast<int>(KeyNotation::Custom));
+    BOOL en = custom ? TRUE : FALSE;
+    for (int i = 0; i <= 24; ++i)
+        EnableWindow(GetDlgItem(m_wnd, IDC_KEY_CODE_0 + i), en);
+    EnableWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET),     en);
+    EnableWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET_BTN), en);
+}
+
+void CKeyPreferences::LoadPresetIntoGrid(int preset_idx) {
+    const char* const* table = nullptr;
+    switch (preset_idx) {
+        case 0: table = kKeyNamesStandardFlats;  break;
+        case 1: table = kKeyNamesStandardSharps; break;
+        case 2: table = kKeyNamesCamelot;        break;
+        case 3: table = kKeyNamesOpenKey;        break;
+        default: return;
+    }
+    for (int slot = 0; slot < 24; ++slot) {
+        int kt = grid_slot_to_key_t(slot);
+        SetItemUtf8(m_wnd, IDC_KEY_CODE_0 + slot, table[kt]);
+    }
+    SetItemUtf8(m_wnd, IDC_KEY_CODE_24, ""); // silence always blank for presets
+    OnChanged();
+}
+
+void CKeyPreferences::ReadCustomCodesFromGrid(pfc::string8 codes[25]) {
+    for (int slot = 0; slot < 24; ++slot) {
+        int kt = grid_slot_to_key_t(slot);
+        codes[kt] = GetItemUtf8(m_wnd, IDC_KEY_CODE_0 + slot);
+    }
+    codes[24] = GetItemUtf8(m_wnd, IDC_KEY_CODE_24); // silence
+}
 
 INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
     CKeyPreferences* self = reinterpret_cast<CKeyPreferences*>(
@@ -60,25 +186,80 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
         self->m_dark.AddDialogWithControls(wnd);
 
         // Tag name
-        pfc::stringcvt::string_wide_from_utf8 tagW(cfg_tag_name.get());
-        SetDlgItemTextW(wnd, IDC_TAG_NAME, tagW);
+        SetItemUtf8(wnd, IDC_TAG_NAME, cfg_tag_name.get());
 
-        // Notation combo box
+        // Notation combo
         for (int i = 0; i < kNotationCount; ++i) {
-            pfc::stringcvt::string_wide_from_utf8 nameW(kNotationNames[i]);
+            pfc::stringcvt::string_wide_from_utf8 w(kNotationNames[i]);
             SendDlgItemMessageW(wnd, IDC_NOTATION, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(nameW.get_ptr()));
+                reinterpret_cast<LPARAM>(w.get_ptr()));
         }
         SendDlgItemMessageW(wnd, IDC_NOTATION, CB_SETCURSEL,
             static_cast<WPARAM>(cfg_notation.get()), 0);
+
+        // Checkboxes
+        CheckDlgButton(wnd, IDC_SKIP_EXISTING,
+            cfg_skip_existing.get() ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(wnd, IDC_AUTO_WRITE,
+            cfg_auto_write.get() ? BST_CHECKED : BST_UNCHECKED);
+
+        // Thread count spin / edit
+        SendDlgItemMessageW(wnd, IDC_THREADS_SPIN, UDM_SETRANGE32, 0, 64);
+        SetDlgItemInt(wnd, IDC_THREADS_EDIT,
+            static_cast<UINT>(cfg_analysis_threads.get()), FALSE);
+
+        // Load-preset combo
+        const char* presets[] = {
+            "Standard (flats)", "Standard (sharps)", "Camelot", "Open Key"
+        };
+        for (int i = 0; i < 4; ++i) {
+            pfc::stringcvt::string_wide_from_utf8 w(presets[i]);
+            SendDlgItemMessageW(wnd, IDC_LOAD_PRESET, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(w.get_ptr()));
+        }
+        SendDlgItemMessageW(wnd, IDC_LOAD_PRESET, CB_SETCURSEL, 0, 0);
+
+        // Custom key code grid from cfg
+        pfc::string8 codes[25];
+        get_custom_codes(codes);
+        for (int slot = 0; slot < 24; ++slot) {
+            int kt = grid_slot_to_key_t(slot);
+            SetItemUtf8(wnd, IDC_KEY_CODE_0 + slot, codes[kt].get_ptr());
+        }
+        SetItemUtf8(wnd, IDC_KEY_CODE_24, codes[24].get_ptr());
+
+        self->UpdateCustomGridEnabled();
         return TRUE;
     }
     case WM_COMMAND:
         if (self) {
-            UINT ctrl = LOWORD(wp);
+            UINT ctrl  = LOWORD(wp);
             UINT notif = HIWORD(wp);
-            if ((ctrl == IDC_TAG_NAME  && notif == EN_CHANGE) ||
-                (ctrl == IDC_NOTATION  && notif == CBN_SELCHANGE))
+
+            if (ctrl == IDC_LOAD_PRESET_BTN && notif == BN_CLICKED) {
+                int preset = static_cast<int>(
+                    SendDlgItemMessageW(wnd, IDC_LOAD_PRESET, CB_GETCURSEL, 0, 0));
+                self->LoadPresetIntoGrid(preset);
+                return TRUE;
+            }
+            if (ctrl == IDC_NOTATION && notif == CBN_SELCHANGE) {
+                self->UpdateCustomGridEnabled();
+                self->OnChanged();
+                return TRUE;
+            }
+            if ((ctrl == IDC_TAG_NAME      && notif == EN_CHANGE) ||
+                (ctrl == IDC_SKIP_EXISTING && notif == BN_CLICKED) ||
+                (ctrl == IDC_AUTO_WRITE    && notif == BN_CLICKED) ||
+                (ctrl == IDC_THREADS_EDIT  && notif == EN_CHANGE))
+                self->OnChanged();
+            if (ctrl >= IDC_KEY_CODE_0 && ctrl <= IDC_KEY_CODE_24 && notif == EN_CHANGE)
+                self->OnChanged();
+        }
+        break;
+    case WM_NOTIFY:
+        if (self) {
+            NMHDR* hdr = reinterpret_cast<NMHDR*>(lp);
+            if (hdr->idFrom == IDC_THREADS_SPIN && hdr->code == UDN_DELTAPOS)
                 self->OnChanged();
         }
         break;
@@ -95,43 +276,85 @@ t_uint32 CKeyPreferences::get_state() {
     return state;
 }
 
-void CKeyPreferences::reset() {
-    pfc::stringcvt::string_wide_from_utf8 tagW(kDefaultTagName);
-    SetDlgItemTextW(m_wnd, IDC_TAG_NAME, tagW);
-    SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_SETCURSEL,
-        static_cast<WPARAM>(kDefaultNotation), 0);
-    OnChanged();
-}
-
 void CKeyPreferences::apply() {
-    wchar_t buf[256] = {};
-    GetDlgItemTextW(m_wnd, IDC_TAG_NAME, buf, 256);
-    pfc::stringcvt::string_utf8_from_wide tag(buf);
-    const char* final_tag = (*tag.get_ptr() == '\0') ? kDefaultTagName : tag.get_ptr();
-    cfg_tag_name = final_tag;
+    pfc::string8 tag = GetItemUtf8(m_wnd, IDC_TAG_NAME);
+    cfg_tag_name = (*tag.get_ptr() == '\0') ? kDefaultTagName : tag.get_ptr();
 
     int sel = static_cast<int>(
         SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_GETCURSEL, 0, 0));
     if (sel == CB_ERR) sel = 0;
-    cfg_notation = (int64_t)sel;
+    cfg_notation = static_cast<int64_t>(sel);
+
+    cfg_skip_existing = IsDlgButtonChecked(m_wnd, IDC_SKIP_EXISTING) ? 1 : 0;
+    cfg_auto_write    = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    ? 1 : 0;
+
+    BOOL ok = FALSE;
+    int threads = static_cast<int>(GetDlgItemInt(m_wnd, IDC_THREADS_EDIT, &ok, FALSE));
+    if (!ok || threads < 0) threads = 0;
+    if (threads > 64)       threads = 64;
+    cfg_analysis_threads = static_cast<int64_t>(threads);
+
+    pfc::string8 codes[25];
+    ReadCustomCodesFromGrid(codes);
+    pfc::string8 serialized;
+    for (int i = 0; i < 25; ++i) {
+        if (i > 0) serialized += "\t";
+        serialized += codes[i];
+    }
+    cfg_custom_codes = serialized.get_ptr();
 
     OnChanged();
 }
 
-bool CKeyPreferences::HasChanged() const {
-    wchar_t buf[256] = {};
-    GetDlgItemTextW(m_wnd, IDC_TAG_NAME, buf, 256);
-    pfc::stringcvt::string_utf8_from_wide tag(buf);
-    if (pfc::string8(tag.get_ptr()) != cfg_tag_name.get()) return true;
+void CKeyPreferences::reset() {
+    SetItemUtf8(m_wnd, IDC_TAG_NAME, kDefaultTagName);
+    SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_SETCURSEL, 0, 0);
+    CheckDlgButton(m_wnd, IDC_SKIP_EXISTING, BST_UNCHECKED);
+    CheckDlgButton(m_wnd, IDC_AUTO_WRITE,    BST_UNCHECKED);
+    SetDlgItemInt(m_wnd, IDC_THREADS_EDIT, 0, FALSE);
+    for (int i = 0; i <= 24; ++i)
+        SetItemUtf8(m_wnd, IDC_KEY_CODE_0 + i, "");
+    cfg_notation_migrated = 1; // don't re-run migration after manual reset
+    UpdateCustomGridEnabled();
+    OnChanged();
+}
+
+bool CKeyPreferences::HasChanged() {
+    pfc::string8 tag = GetItemUtf8(m_wnd, IDC_TAG_NAME);
+    const char* finalTag = (*tag.get_ptr() == '\0') ? kDefaultTagName : tag.get_ptr();
+    if (pfc::string8(finalTag) != cfg_tag_name.get()) return true;
 
     int sel = static_cast<int>(
         SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_GETCURSEL, 0, 0));
     if (sel == CB_ERR) sel = 0;
-    return sel != static_cast<int>(cfg_notation.get());
+    if (sel != static_cast<int>(cfg_notation.get())) return true;
+
+    bool skip = IsDlgButtonChecked(m_wnd, IDC_SKIP_EXISTING) != BST_UNCHECKED;
+    bool aw   = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    != BST_UNCHECKED;
+    if (skip != (cfg_skip_existing.get() != 0)) return true;
+    if (aw   != (cfg_auto_write.get()    != 0)) return true;
+
+    BOOL ok = FALSE;
+    int threads = static_cast<int>(GetDlgItemInt(m_wnd, IDC_THREADS_EDIT, &ok, FALSE));
+    if (!ok || threads < 0) threads = 0;
+    if (threads > 64)       threads = 64;
+    if (static_cast<int64_t>(threads) != cfg_analysis_threads.get()) return true;
+
+    // Compare custom codes by parsed entries (avoids false positive from
+    // "" stored vs. tab-separated serialization of 25 empty fields)
+    pfc::string8 grid_codes[25];
+    ReadCustomCodesFromGrid(grid_codes);
+    pfc::string8 stored_codes[25];
+    get_custom_codes(stored_codes);
+    for (int i = 0; i < 25; ++i) {
+        if (grid_codes[i] != stored_codes[i]) return true;
+    }
+
+    return false;
 }
 
 // ---------------------------------------------------------------------------
-// preferences_page_v3 factory (no ATL template needed)
+// preferences_page_v3 factory
 // ---------------------------------------------------------------------------
 class preferences_page_key_impl : public preferences_page_v3 {
 public:
@@ -142,7 +365,6 @@ public:
         out = "https://github.com/PEERSOFTdev/foo_musical_key";
         return true;
     }
-
     preferences_page_instance::ptr instantiate(
         HWND parent, preferences_page_callback::ptr callback) override {
         return fb2k::service_new<CKeyPreferences>(parent, callback);
