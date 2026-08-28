@@ -7,6 +7,11 @@ This is the project backlog for `foo_musical_key`.
 - [x] Add a post-run summary dialog with counts for detected, skipped, and failed tracks.
 - [x] Distinguish decode failures from "no usable key detected".
 - [x] Manual key detection via MIDI piano keyboard dialog.
+- [x] Skip tracks that already have a key tag.
+- [x] Auto-write tag to file after detection.
+- [x] Standard (sharps) notation preset.
+- [x] Custom key codes (user-defined strings for all 24 keys + silence).
+- [x] Parallel analysis with configurable thread count.
 - [ ] Expose a confidence threshold or "do not write uncertain results" option.
 - [ ] Add tests or fixture-based validation for notation mapping and tag write behavior.
 - [ ] Improve README with screenshots once the UI stabilizes.
@@ -18,6 +23,18 @@ This is the project backlog for `foo_musical_key`.
 - [ ] Add separate **initial key** and **final key** outputs.
 - [ ] Detect key changes across segments and export a change map.
 - [ ] Investigate custom major/minor tone profiles instead of libkeyfinder defaults only.
+
+## Alternative detection engines
+
+Future versions may offer alternative key detection engines selectable from Preferences.
+
+Candidates to evaluate:
+
+| Engine | Notes |
+|--------|-------|
+| [Essentia](https://essentia.upf.edu/) | Broad audio analysis library; includes a key extractor with configurable profiles; AGPLv3 for open-source use (commercial license available) |
+| [Queen Mary Vamp plugins](https://vamp-plugins.org/plugin-doc/qm-vamp-plugins.html) | Key detector plugin; excellent accuracy benchmarks; see also Hydrogenaudio [msg1083309](https://hydrogenaud.io/index.php/topic,121273.msg1083309.html) |
+| [Mixxx analyzer](https://github.com/mixxxdj/mixxx/blob/main/src/analyzer/analyzerkey.cpp) | Mixxx's own key detection wrapper over libkeyfinder; same dependency we already have |
 
 ## foobar2000 integration
 

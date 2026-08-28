@@ -45,20 +45,20 @@ struct DlgState {
     bool              key_pressed[128] = {};
     bool              running   = true;
     bool              confirmed = false;
+    // Local notation override for Up/Down cycling — does not modify preferences.
+    // Initialised to cfg_notation in WM_INITDIALOG.
+    int               notation_local = 0;
 };
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-static KeyNotation current_notation() {
-    return static_cast<KeyNotation>(static_cast<int>(foo_musical_key::cfg_notation.get()));
-}
 
-// Resolves the key to a string using the current notation.
-// For Custom notation, loads cfg_custom_codes and copies the result into out_storage;
-// caller must keep out_storage alive while using the returned pointer.
-static const char* key_to_string_current(KeyFinder::key_t key, pfc::string8& out_storage) {
-    const KeyNotation notation = current_notation();
+// Resolves the key to a string using the dialog's local notation.
+// For Custom notation, loads cfg_custom_codes into out_storage (caller keeps it alive).
+static const char* key_to_string_local(KeyFinder::key_t key, int notation_local,
+                                        pfc::string8& out_storage) {
+    const auto notation = static_cast<KeyNotation>(notation_local);
     if (notation != KeyNotation::Custom)
         return key_to_string(key, notation);
     pfc::string8 codes[25];
@@ -69,6 +69,12 @@ static const char* key_to_string_current(KeyFinder::key_t key, pfc::string8& out
     return out_storage.get_ptr();
 }
 
+// Returns the display name of the current local notation (for the key display label).
+static const char* notation_name(int notation_local) {
+    if (notation_local >= 0 && notation_local < kNotationCount)
+        return kNotationNames[notation_local];
+    return "";
+}
 static void update_display(HWND hDlg, DlgState* s) {
     // Determine the current key to show
     KeyFinder::key_t key;
@@ -77,14 +83,20 @@ static void update_display(HWND hDlg, DlgState* s) {
     else
         key = best_key_from_histogram(s->histogram);
 
-    const char* label;
+    // Build display: "[NotationName] KeyName"
     pfc::string8 label_storage;
-    if (key == KeyFinder::SILENCE)
-        label = "(none)";
-    else
-        label = key_to_string_current(key, label_storage);
+    pfc::string8 display;
+    display += "[";
+    display += notation_name(s->notation_local);
+    display += "]  ";
+    if (key == KeyFinder::SILENCE) {
+        display += "(none)";
+    } else {
+        const char* ks = key_to_string_local(key, s->notation_local, label_storage);
+        display += (ks && *ks) ? ks : "(none)";
+    }
 
-    pfc::stringcvt::string_wide_from_utf8 label_w(label ? label : "");
+    pfc::stringcvt::string_wide_from_utf8 label_w(display);
     SetDlgItemTextW(hDlg, IDC_KEY_DISPLAY, label_w);
     // EVENT_SYSTEM_ALERT announces to screen readers (e.g. NVDA) regardless
     // of focus. Using a STATIC (LTEXT) control means the accessible name IS
@@ -165,16 +177,18 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
         if (!s->midi.Open()) {
             SetDlgItemTextW(hDlg, IDC_KEY_DISPLAY, L"(no MIDI)");
         }
+        // Initialise local notation from preferences (Up/Down cycles without changing prefs)
+        s->notation_local = static_cast<int>(foo_musical_key::cfg_notation.get());
         update_display(hDlg, s);
         return TRUE;
     }
 
     case WM_KEYDOWN: {
         if (!s) break;
-        // Ignore auto-repeat
+        // Ignore auto-repeat (allow repeat for all four arrow keys — convenient for cycling)
         if ((lParam >> 30) & 1) {
-            // For arrow keys, allow repeat (convenient for fast scrolling)
-            if (wParam != VK_LEFT && wParam != VK_RIGHT)
+            if (wParam != VK_LEFT && wParam != VK_RIGHT &&
+                wParam != VK_UP  && wParam != VK_DOWN)
                 return TRUE;
         }
 
@@ -190,6 +204,14 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
             return TRUE;
         case VK_RIGHT:
             cycle_key(hDlg, s, +1);
+            return TRUE;
+        case VK_UP:
+            s->notation_local = (s->notation_local + kNotationCount - 1) % kNotationCount;
+            update_display(hDlg, s);
+            return TRUE;
+        case VK_DOWN:
+            s->notation_local = (s->notation_local + 1) % kNotationCount;
+            update_display(hDlg, s);
             return TRUE;
         case VK_DELETE:
         case VK_BACK:
@@ -233,8 +255,11 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
                 key = best_key_from_histogram(s->histogram);
 
             if (key != KeyFinder::SILENCE) {
+                // Use the configured (Preferences) notation for the stored value,
+                // NOT notation_local — Up/Down cycling is display-only.
                 pfc::string8 key_str_storage;
-                const char* key_str = key_to_string_current(key, key_str_storage);
+                const int cfg_n = static_cast<int>(foo_musical_key::cfg_notation.get());
+                const char* key_str = key_to_string_local(key, cfg_n, key_str_storage);
                 if (key_str && *key_str) {
                     file_info_impl info;
                     if (s->track->get_info(info)) {

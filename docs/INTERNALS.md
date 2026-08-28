@@ -8,25 +8,26 @@ Provide a native foobar2000 component that:
 
 1. detects musical keys for selected tracks automatically (libkeyfinder) or manually (by-ear, MIDI),
 2. stores results in foobar2000's metadata database,
-3. can write the detected key into the file's tag on demand.
+3. can write the detected key into the file's tag on demand or automatically.
 
 ## High-level architecture
 
 ```text
 Context menu
-  ├── key_detection_thread       (automatic, DB only)
-  │     -> detect_key()
+  ├── key_detection_thread       (automatic, DB + optional file write)
+  │     -> detect_key() / detect_key_noui()
   │         -> foobar2000 input decoder
   │         -> PCM samples -> KeyFinder::AudioData
-  │         -> libkeyfinder analysis
+  │         -> libkeyfinder analysis (sequential or parallel)
   │     -> metadb_hint_list_v3 commit
+  │     -> file_info_filter_key  (auto-write, if enabled)
   │
   ├── ManualKeyDialog            (by-ear, DB only)
   │     -> midi_output (Windows MIDI out)
   │     -> key_profile (K-S histogram matching)
   │     -> metadb hint commit on OK
   │
-  └── key_context_write_to_file  (file tag write)
+  └── key_context_write_to_file  (file tag write on demand)
         -> reads key from metadb
         -> file_info_filter_key
         -> metadb_io_v2::update_info_async
@@ -38,7 +39,7 @@ Context menu
 
 `src/contextmenu.cpp` registers the **Musical Key Analyser** popup with three commands:
 
-- **Detect key** — automatic libkeyfinder analysis; results go to DB only.
+- **Detect key** — automatic libkeyfinder analysis; results go to DB; optionally also writes to file (auto-write preference).
 - **Detect key manually…** — opens the MIDI piano dialog for single-track by-ear detection.
 - **Write key tag to file** — reads the DB key and writes it into the audio file on disk.
 
@@ -46,37 +47,50 @@ Context menu
 
 `src/key_detection_thread.cpp` runs work inside foobar2000's `threaded_process` UI.
 
-Per track it:
+#### Skip-existing pre-pass
 
+If *Skip tracks that already have a key tag* is enabled, a cancellable loop reads the metadb for each selected track before analysis begins. Tracks with a non-empty configured tag field are skipped and counted.
+
+#### Sequential path (threads = 1)
+
+Per track it:
 1. updates progress text,
-2. calls `detect_key(...)`,
+2. calls `detect_key(...)` (with secondary progress bar),
 3. converts the resulting `KeyFinder::key_t` into the configured notation string,
 4. pushes a forced hint into `metadb_hint_list_v3`.
 
-`on_done()` commits the hint list (no file I/O). A failure summary popup is shown when any tracks were skipped or could not be decoded.
+#### Parallel path (threads > 1)
+
+Workers atomically claim track indices from `std::atomic<t_size> next_idx`. Each worker owns its own `KeyFinder::KeyFinder` instance and calls `detect_key_noui(...)` (no status updates). The main thread polls `std::atomic<t_size> done_count` for primary progress. Results are collected in a mutex-protected `std::vector` and sorted by index after all workers join.
+
+Result capacity is reserved before worker launch to prevent `bad_alloc` inside workers (which would cause `std::terminate`).
+
+`on_done()` commits the hint list (DB write), then optionally calls `metadb_io_v2::update_info_async` to write tags to disk. The full job configuration (tag name, notation, auto-write flag) is snapshotted at `run()` time to avoid races with preference changes during a long job.
 
 ### 3. Audio decode and analysis
 
-`src/key_detector.cpp` uses `input_helper` to decode the full track to PCM.
+`src/key_detector.cpp` exposes two entry points over a shared `decode_and_analyse()` helper:
+
+- `detect_key()` — updates secondary progress bar; used by sequential path.
+- `detect_key_noui()` — no status updates; safe to call from parallel worker threads.
 
 Implementation notes:
-
 - audio is decoded through foobar2000, so any format foobar2000 can decode is eligible
-- the current implementation analyzes the full track in memory
-- samples are copied into `KeyFinder::AudioData`
-- libkeyfinder then computes the final key with `KeyFinder::KeyFinder::keyOfAudio(...)`
-- `KeyFinder::SILENCE` is returned when no tonal content is found or an exception occurs
+- the current implementation analyzes the full track in memory (one `KeyFinder::AudioData` per worker)
+- samples are scaled to int16 range before passing to libkeyfinder
+- `KeyFinder::SILENCE` is returned when no tonal content is found
 
 ### 4. Manual (by-ear) detection dialog
 
 `src/manual_key_dialog.cpp` implements a Win32 dialog that maps keyboard keys to piano notes.
 
-- MIDI notes are played through Windows' default MIDI output device (Microsoft GS Wavetable Synth or any system-default).
+- MIDI notes are played through Windows' default MIDI output device.
 - `src/midi_output.cpp` wraps the Win32 `midiOutOpen` / `midiOutShortMsg` API.
 - `src/key_profile.h` implements the Krumhansl-Schmuckler key-finding algorithm over a 12-bin pitch-class histogram accumulated from the notes the user plays.
-- The detected key is displayed in a static control (`LTEXT`) and announced via `NotifyWinEvent(EVENT_SYSTEM_ALERT, ...)` so screen readers (NVDA, JAWS) speak it aloud.
-- The **Clear (Del)** button (also `VK_DELETE` / `VK_BACK`) resets the histogram, stops all playing notes, and returns to automatic inference mode. This is useful when the user plays incorrect notes and wants to start fresh, or when they have used Left/Right to lock in a key and want to return to algorithm-driven inference.
-- Pressing **OK** / `Enter` commits the detected key to the DB using a `metadb_hint_list_v3` hint.
+- The detected key is displayed in a static control (`LTEXT`) and announced via `NotifyWinEvent(EVENT_SYSTEM_ALERT, ...)` for screen readers (NVDA, JAWS).
+- The **Clear (Del)** button resets the histogram, stops all playing notes, and returns to automatic inference.
+- `Up`/`Down` arrows cycle the notation display without committing to DB.
+- Pressing **OK** / `Enter` commits the detected key to the DB using `metadb_hint_list_v3`.
 
 ### 5. Write-to-file path
 
@@ -86,26 +100,37 @@ Implementation notes:
 2. Sorts handles by pointer (required by `metadb_io_v2`).
 3. Calls `metadb_io_v2::update_info_async(...)` with `file_info_filter_key`.
 
-`src/file_info_filter_key.cpp` applies the chosen tag value to the `file_info` object for each matching track, which lets foobar2000 perform the actual tag write.
+`src/file_info_filter_key.cpp` applies the chosen tag value to the `file_info` object for each matching track. It accepts an optional explicit tag name to avoid re-reading `cfg_tag_name` after a job was started.
+
+### 6. Notation system
+
+Five notations are supported (see `src/key_notations.h`):
+
+| Value | Name | Example |
+|-------|------|---------|
+| 0 | Standard (flats) | `Db`, `Dbm` |
+| 1 | Standard (sharps) | `C#`, `C#m` |
+| 2 | Camelot | `3B`, `12A` |
+| 3 | Open Key | `8d`, `5m` |
+| 4 | Custom | user-defined |
+
+**Migration note:** v1.2.0 shifted the notation index (old 1=Camelot→2, old 2=OpenKey→3) to make room for Standard (sharps). A one-time migration via `initquit::on_init()` updates the stored value at component startup before any detection path reads it.
+
+Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23 + silence). Empty entries fall back to Standard (flats). The Preferences dialog shows a 4-per-row editable grid with a *Load preset* button.
 
 ## Configuration model
 
 `src/preferences.cpp` stores persistent settings with `cfg_var_modern`:
 
-- `cfg_tag_name` — default `Initial Key` (defined as `foo_musical_key::kDefaultTagName` in `preferences.h`)
-- `cfg_notation` — Standard / Camelot / Open Key
-
-The preferences page is implemented with raw Win32 dialog code. A **Help** button links to the GitHub repository via `get_help_url()`.
-
-## Notation handling
-
-`src/key_notations.h` maps libkeyfinder's 24 musical key enum values to:
-
-- standard names
-- Camelot wheel notation
-- Open Key notation
-
-`KeyFinder::SILENCE` and out-of-range values are converted to an empty string.
+| cfg_var | Type | Default | Purpose |
+|---------|------|---------|---------|
+| `cfg_tag_name` | string | `Initial Key` | Tag field name |
+| `cfg_notation` | int | 0 | Notation index |
+| `cfg_skip_existing` | int | 0 | Skip if tag present |
+| `cfg_auto_write` | int | 0 | Auto-write to file |
+| `cfg_analysis_threads` | int | 0 | Thread count (0=auto) |
+| `cfg_custom_codes` | string | `""` | Tab-delimited custom codes |
+| `cfg_notation_migrated` | int | 0 | Migration sentinel |
 
 ## Source inventory
 
@@ -113,14 +138,14 @@ The preferences page is implemented with raw Win32 dialog code. A **Help** butto
 | --- | --- |
 | `src/foo_musical_key.cpp` | component identity, version info |
 | `src/contextmenu.*` | context-menu registration and all three command implementations |
-| `src/key_detection_thread.*` | worker orchestration, progress UI, DB commit path |
-| `src/key_detector.*` | decode + libkeyfinder bridge |
+| `src/key_detection_thread.*` | worker orchestration, progress UI, DB+file commit path |
+| `src/key_detector.*` | decode + libkeyfinder bridge (sequential and noui variants) |
 | `src/file_info_filter_key.*` | metadata/file tag mutation logic |
 | `src/manual_key_dialog.*` | MIDI piano by-ear detection dialog |
 | `src/midi_output.*` | Win32 MIDI output wrapper |
 | `src/key_profile.h` | K-S pitch-class histogram matching (manual dialog) |
 | `src/preferences.*` | preferences page and config persistence |
-| `src/key_notations.h` | notation tables and conversion helper |
+| `src/key_notations.h` | notation tables and conversion helpers |
 | `src/guids.h` | stable GUID definitions |
 | `src/stdafx.*` | precompiled header setup |
 | `src/foo_musical_key.rc` / `src/resource.h` | Windows resource metadata |
@@ -132,40 +157,41 @@ The preferences page is implemented with raw Win32 dialog code. A **Help** butto
 
 ### foobar2000 SDK
 
-Used for:
-
-- context menu registration
-- progress UI
-- audio decode
-- metadata DB update
-- async file tag write-back
-- preferences page plumbing
+Used for context menu, progress UI, audio decode, metadata DB, async file tag write, preferences page.
 
 ### libkeyfinder
 
-Responsible for musical key detection. It pulls in FFTW3 via vcpkg.
+Responsible for musical key detection. Pulls in FFTW3 via vcpkg.
+
+Referenced UX and design:
+- **is_KeyFinder** (ibsh) — GUI reference for batch window, custom key codes, skip-existing, auto-write, parallel analysis concepts
+- **Camelot-Wheel-Notation** (regorxxx) — notation reference and key ordering reference
 
 ### ATL / WTL
 
-Required by parts of the foobar2000 SDK projects. Modern WTL headers are needed because older WTL releases do not compile cleanly with the SDK project's conforming compiler settings.
+Required by parts of the foobar2000 SDK projects.
 
 ## Current limitations
 
-- full-track analysis loads all decoded samples into memory
-- no confidence score is exposed
-- no final-key / key-change analysis
+- full-track analysis loads all decoded samples into memory per worker
+- parallel analysis provides no per-track secondary progress bar
+- skip-existing check uses foobar2000 metadb state; externally modified tags may not be visible until the library is rescanned
+- no confidence score exposed
+- custom silence code is stored but has no observable effect (both detection paths handle SILENCE before calling the notation converter)
 
 ## Available functionality vs intended functionality
 
 ### Available now
 
-- selected-track batch analysis (automatic)
+- selected-track batch analysis (sequential and parallel)
 - by-ear single-track detection via MIDI piano keyboard dialog
 - DB-only metadata update
 - separate write-key-to-file command
-- configurable tag name
-- three notation systems
-- failure summary popup with distinct silence vs. error counts
+- auto-write to file after detection
+- skip tracks with existing key tag
+- configurable tag name and notation (5 notations, including custom)
+- configurable thread count
+- failure/skip summary popup
 - x86 + x64 packaging
 
 ### Intended future direction
@@ -175,13 +201,4 @@ Required by parts of the foobar2000 SDK projects. Modern WTL headers are needed 
 - key-change maps for tracks with modulation
 - confidence thresholds
 - Masstagger integration
-- display helpers for playlist/titleformat use
-
-## Why the package layout matters
-
-foobar2000 components can ship multiple architecture-specific payloads in one archive. This project packages:
-
-- x86 DLL at archive root
-- x64 DLL in `x64\`
-
-That gives one installable artifact for legacy x86 foobar2000 and modern x64 hosts.
+- alternative engine support (Essentia, Queen Mary VAMP)
