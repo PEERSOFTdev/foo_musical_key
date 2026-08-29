@@ -183,6 +183,10 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
     case WM_INITDIALOG: {
         SetWindowLongPtrW(wnd, DWLP_USER, lp);
         self = reinterpret_cast<CKeyPreferences*>(lp);
+        // Set m_wnd early so helper methods (UpdateCustomGridEnabled, etc.)
+        // that reference m_wnd work correctly even during WM_INITDIALOG,
+        // before CreateDialogParamW returns and assigns m_wnd in the constructor.
+        self->m_wnd = wnd;
         self->m_dark.AddDialogWithControls(wnd);
 
         // Tag name
