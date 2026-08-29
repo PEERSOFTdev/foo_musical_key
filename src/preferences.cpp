@@ -207,8 +207,17 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
         CheckDlgButton(wnd, IDC_AUTO_WRITE,
             cfg_auto_write.get() ? BST_CHECKED : BST_UNCHECKED);
 
-        // Thread count spin / edit
-        SendDlgItemMessageW(wnd, IDC_THREADS_SPIN, UDM_SETRANGE32, 0, 64);
+        // Thread count spin / edit — associate as buddies so Up/Down arrow keys
+        // in the edit control change the spin value (accessibility + usability).
+        {
+            HWND hEdit = GetDlgItem(wnd, IDC_THREADS_EDIT);
+            HWND hSpin = GetDlgItem(wnd, IDC_THREADS_SPIN);
+            SendMessageW(hSpin, UDM_SETBUDDY,   (WPARAM)hEdit, 0);
+            SendMessageW(hSpin, UDM_SETRANGE32,  0, 64);
+            SendMessageW(hSpin, UDM_SETPOS32,    0,
+                         (LPARAM)(int)cfg_analysis_threads.get());
+        }
+        // Also set the edit text explicitly (UDM_SETPOS32 doesn't update the buddy).
         SetDlgItemInt(wnd, IDC_THREADS_EDIT,
             static_cast<UINT>(cfg_analysis_threads.get()), FALSE);
 
@@ -263,8 +272,16 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
     case WM_NOTIFY:
         if (self) {
             NMHDR* hdr = reinterpret_cast<NMHDR*>(lp);
-            if (hdr->idFrom == IDC_THREADS_SPIN && hdr->code == UDN_DELTAPOS)
+            if (hdr->idFrom == IDC_THREADS_SPIN && hdr->code == UDN_DELTAPOS) {
+                // Update the edit box immediately so HasChanged() sees the new
+                // value in the same message pump cycle.
+                NMUPDOWN* pud = reinterpret_cast<NMUPDOWN*>(lp);
+                int newval = pud->iPos + pud->iDelta;
+                if (newval < 0)  newval = 0;
+                if (newval > 64) newval = 64;
+                SetDlgItemInt(wnd, IDC_THREADS_EDIT, static_cast<UINT>(newval), FALSE);
                 self->OnChanged();
+            }
         }
         break;
     case WM_NCDESTROY:
