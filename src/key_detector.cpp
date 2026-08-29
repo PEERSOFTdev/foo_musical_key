@@ -4,10 +4,13 @@
 #include <keyfinder/keyfinder.h>
 #include <keyfinder/audiodata.h>
 
-// Shared helper: decode PCM from track into audio, optionally reporting secondary progress.
-static KeyFinder::key_t decode_and_analyse(
+// Decode PCM from a track into a KeyFinder::AudioData object.
+// Returns true if any audio was decoded; false if the track had no data (silence).
+// Pass status != nullptr to report secondary (per-sample) progress.
+bool decode_audio(
     metadb_handle_ptr        track,
-    threaded_process_status* status,  // nullptr => no secondary progress updates
+    KeyFinder::AudioData&    audio,
+    threaded_process_status* status,
     abort_callback&          abort)
 {
     file_info_impl info;
@@ -17,7 +20,6 @@ static KeyFinder::key_t decode_and_analyse(
     input_helper decoder;
     decoder.open(nullptr, track, input_flag_simpledecode, abort);
 
-    KeyFinder::AudioData audio;
     audio_chunk_impl_temporary chunk;
     bool initialized = false;
 
@@ -53,11 +55,7 @@ static KeyFinder::key_t decode_and_analyse(
             status->set_progress_secondary(samples_decoded, total_samples);
     }
 
-    if (!initialized)
-        return KeyFinder::SILENCE;
-
-    KeyFinder::KeyFinder kf;
-    return kf.keyOfAudio(audio);
+    return initialized;
 }
 
 KeyFinder::key_t detect_key(
@@ -65,12 +63,20 @@ KeyFinder::key_t detect_key(
     threaded_process_status& status,
     abort_callback&          abort)
 {
-    return decode_and_analyse(track, &status, abort);
+    KeyFinder::AudioData audio;
+    if (!decode_audio(track, audio, &status, abort))
+        return KeyFinder::SILENCE;
+    KeyFinder::KeyFinder kf;
+    return kf.keyOfAudio(audio);
 }
 
 KeyFinder::key_t detect_key_noui(
     metadb_handle_ptr track,
     abort_callback&   abort)
 {
-    return decode_and_analyse(track, nullptr, abort);
+    KeyFinder::AudioData audio;
+    if (!decode_audio(track, audio, nullptr, abort))
+        return KeyFinder::SILENCE;
+    KeyFinder::KeyFinder kf;
+    return kf.keyOfAudio(audio);
 }
