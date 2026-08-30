@@ -18,7 +18,7 @@ Context menu
   │     -> detect_key() / detect_key_noui()
   │         -> foobar2000 input decoder
   │         -> PCM samples -> KeyFinder::AudioData
-  │         -> libkeyfinder analysis (sequential or parallel)
+  │         -> libkeyfinder analysis (sequential)
   │     -> metadb_hint_list_v3 commit
   │     -> file_info_filter_key  (auto-write, if enabled)
   │
@@ -51,7 +51,7 @@ Context menu
 
 If *Skip tracks that already have a key tag* is enabled, a cancellable loop reads the metadb for each selected track before analysis begins. Tracks with a non-empty configured tag field are skipped and counted.
 
-#### Sequential path (threads = 1)
+#### Sequential analysis
 
 Per track it:
 1. updates progress text,
@@ -59,11 +59,11 @@ Per track it:
 3. converts the resulting `KeyFinder::key_t` into the configured notation string,
 4. pushes a forced hint into `metadb_hint_list_v3`.
 
-#### Parallel path (threads > 1)
-
-Workers atomically claim track indices from `std::atomic<t_size> next_idx`. Each worker owns its own `KeyFinder::KeyFinder` instance and calls `detect_key_noui(...)` (no status updates). The main thread polls `std::atomic<t_size> done_count` for primary progress. Results are collected in a mutex-protected `std::vector` and sorted by index after all workers join.
-
-Result capacity is reserved before worker launch to prevent `bad_alloc` inside workers (which would cause `std::terminate`).
+Analysis is strictly sequential. Audio decode must run on the `threaded_process`
+thread because foobar2000's I/O subsystem is not safe to call from raw
+`std::thread`s, and parallel analysis of in-memory tracks is memory-bandwidth
+bound rather than CPU bound (see `docs/TODO.md`), so a single decode-and-analyse
+pass per track is the fastest reliable option.
 
 `on_done()` commits the hint list (DB write), then optionally calls `metadb_io_v2::update_info_async` to write tags to disk. The full job configuration (tag name, notation, auto-write flag) is snapshotted at `run()` time to avoid races with preference changes during a long job.
 
@@ -71,12 +71,12 @@ Result capacity is reserved before worker launch to prevent `bad_alloc` inside w
 
 `src/key_detector.cpp` exposes two entry points over a shared `decode_and_analyse()` helper:
 
-- `detect_key()` — updates secondary progress bar; used by sequential path.
-- `detect_key_noui()` — no status updates; safe to call from parallel worker threads.
+- `detect_key()` — updates secondary progress bar.
+- `detect_key_noui()` — no status updates; used where progress display is unavailable.
 
 Implementation notes:
 - audio is decoded through foobar2000, so any format foobar2000 can decode is eligible
-- the current implementation analyzes the full track in memory (one `KeyFinder::AudioData` per worker)
+- the current implementation analyzes the full track in memory (one `KeyFinder::AudioData` for the track being analysed)
 - samples are scaled to int16 range before passing to libkeyfinder
 - `KeyFinder::SILENCE` is returned when no tonal content is found
 
@@ -128,7 +128,6 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `cfg_notation` | int | 0 | Notation index |
 | `cfg_skip_existing` | int | 0 | Skip if tag present |
 | `cfg_auto_write` | int | 0 | Auto-write to file |
-| `cfg_analysis_threads` | int | 0 | Thread count (0=auto) |
 | `cfg_custom_codes` | string | `""` | Tab-delimited custom codes |
 | `cfg_notation_migrated` | int | 0 | Migration sentinel |
 
@@ -139,7 +138,7 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/foo_musical_key.cpp` | component identity, version info |
 | `src/contextmenu.*` | context-menu registration and all three command implementations |
 | `src/key_detection_thread.*` | worker orchestration, progress UI, DB+file commit path |
-| `src/key_detector.*` | decode + libkeyfinder bridge (sequential and noui variants) |
+| `src/key_detector.*` | decode + libkeyfinder bridge |
 | `src/file_info_filter_key.*` | metadata/file tag mutation logic |
 | `src/manual_key_dialog.*` | MIDI piano by-ear detection dialog |
 | `src/midi_output.*` | Win32 MIDI output wrapper |
@@ -164,7 +163,7 @@ Used for context menu, progress UI, audio decode, metadata DB, async file tag wr
 Responsible for musical key detection. Pulls in FFTW3 via vcpkg.
 
 Referenced UX and design:
-- **is_KeyFinder** (ibsh) — GUI reference for batch window, custom key codes, skip-existing, auto-write, parallel analysis concepts
+- **is_KeyFinder** (ibsh) — GUI reference for batch window, custom key codes, skip-existing, auto-write concepts
 - **Camelot-Wheel-Notation** (regorxxx) — notation reference and key ordering reference
 
 ### ATL / WTL
@@ -173,8 +172,7 @@ Required by parts of the foobar2000 SDK projects.
 
 ## Current limitations
 
-- full-track analysis loads all decoded samples into memory per worker
-- parallel analysis provides no per-track secondary progress bar
+- full-track analysis loads all decoded samples into memory for the track being analysed
 - skip-existing check uses foobar2000 metadb state; externally modified tags may not be visible until the library is rescanned
 - no confidence score exposed
 - custom silence code is stored but has no observable effect (both detection paths handle SILENCE before calling the notation converter)
@@ -183,14 +181,13 @@ Required by parts of the foobar2000 SDK projects.
 
 ### Available now
 
-- selected-track batch analysis (sequential and parallel)
+- selected-track batch analysis (sequential)
 - by-ear single-track detection via MIDI piano keyboard dialog
 - DB-only metadata update
 - separate write-key-to-file command
 - auto-write to file after detection
 - skip tracks with existing key tag
 - configurable tag name and notation (5 notations, including custom)
-- configurable thread count
 - failure/skip summary popup
 - x86 + x64 packaging
 

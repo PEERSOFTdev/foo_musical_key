@@ -19,7 +19,6 @@ The component adds a **Musical Key Analyser** context-menu group and ships as a 
   - **Custom** — user-defined codes for all 24 keys
 - Skip tracks that already have a key tag in the database.
 - Automatically write the key tag to the audio file after detection.
-- Parallel analysis with configurable thread count (0 = auto, max 64).
 - Configurable tag name (default: `Initial Key`).
 - Build x86 and x64 binaries and package them into one `.fb2k-component`.
 
@@ -57,7 +56,6 @@ Open **Preferences > Tools > Musical Key Analyser** to configure:
 - **Notation** — Standard (flats) / Standard (sharps) / Camelot / Open Key / Custom
 - **Skip tracks that already have a key tag** — do not re-analyse tracks whose tag field is already populated
 - **Automatically write key tag to file after detection** — after committing to the DB, also write the tag into the audio file immediately
-- **Analysis threads** — 0 = auto (up to 8 threads), or set a specific count 1–64
 - **Custom key codes** — when Custom notation is selected, a 24-field grid lets you define your own string for each of the 24 keys; a *Load preset* button populates the grid from any built-in notation
 
 A **Help** button links to this repository.
@@ -120,5 +118,5 @@ That license choice is required by the component's dependency on **libkeyfinder*
 - [libkeyfinder](https://github.com/mixxxdj/libkeyfinder)
 - [FFTW3](https://www.fftw.org/)
 - [WTL](https://github.com/Win32-WTL/WTL) / NuGet package `wtl`
-- [is_KeyFinder](https://github.com/ibsh/is_KeyFinder) by ibsh — UX reference for v1.2 features (batch analysis window, custom key codes, skip-existing, auto-write, parallel analysis)
+- [is_KeyFinder](https://github.com/ibsh/is_KeyFinder) by ibsh — UX reference for v1.2 features (batch analysis window, custom key codes, skip-existing, auto-write)
 - [Camelot-Wheel-Notation](https://github.com/regorxxx/Camelot-Wheel-Notation) by regorxxx — notation reference and key ordering reference

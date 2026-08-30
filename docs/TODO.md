@@ -11,7 +11,7 @@ This is the project backlog for `foo_musical_key`.
 - [x] Auto-write tag to file after detection.
 - [x] Standard (sharps) notation preset.
 - [x] Custom key codes (user-defined strings for all 24 keys + silence).
-- [x] Parallel analysis with configurable thread count.
+- [x] ~~Parallel analysis with configurable thread count~~ — **reverted** (removed). Audio decode must run on fb2k's `threaded_process` thread (I/O is not safe from raw `std::thread`s), and parallel analysis of in-memory tracks is memory-bandwidth bound rather than CPU bound. A standalone harness showed near-linear scaling for small footprints (8×180s mono) but regression at realistic footprints (8×300s stereo: 2 threads ×2.10, 4 ×1.28, 8 ×1.14 vs sequential). Sequential decode+analyse is the fastest reliable option.
 - [ ] Expose a confidence threshold or "do not write uncertain results" option.
 - [ ] Add tests or fixture-based validation for notation mapping and tag write behavior.
 - [ ] Improve README with screenshots once the UI stabilizes.

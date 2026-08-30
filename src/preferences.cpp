@@ -5,31 +5,16 @@
 #include "key_notations.h"
 #include <SDK/cfg_var.h>
 #include <SDK/coreDarkMode.h>
-#include <thread>
-#include <algorithm>
 
 namespace foo_musical_key {
     cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name,           kDefaultTagName);
     cfg_var_modern::cfg_int    cfg_notation(guid_cfg_notation,            0);
     cfg_var_modern::cfg_int    cfg_skip_existing(guid_cfg_skip_existing,  0);
     cfg_var_modern::cfg_int    cfg_auto_write(guid_cfg_auto_write,        0);
-    cfg_var_modern::cfg_int    cfg_analysis_threads(guid_cfg_analysis_threads, 0);
     cfg_var_modern::cfg_string cfg_custom_codes(guid_cfg_custom_codes,    "");
 
     // Migration sentinel — stored as int (0 = not yet migrated, 1 = done)
     static cfg_var_modern::cfg_int cfg_notation_migrated(guid_cfg_notation_migrated, 0);
-
-    int compute_thread_count() {
-        int64_t stored = cfg_analysis_threads.get();
-        if (stored <= 0) {
-            // Auto: cap at 8 — each worker holds a full track in memory,
-            // so hardware_concurrency() can easily exhaust RAM for large files.
-            int hw = static_cast<int>(std::thread::hardware_concurrency());
-            int auto_cap = (hw > 0 ? hw : 1);
-            return auto_cap < 8 ? auto_cap : 8;
-        }
-        return static_cast<int>(std::min<int64_t>(stored, 64));
-    }
 
     void get_custom_codes(pfc::string8 out[25]) {
         pfc::string8 raw = cfg_custom_codes.get();
@@ -213,20 +198,6 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
         CheckDlgButton(wnd, IDC_AUTO_WRITE,
             cfg_auto_write.get() ? BST_CHECKED : BST_UNCHECKED);
 
-        // Thread count spin / edit — associate as buddies so Up/Down arrow keys
-        // in the edit control change the spin value (accessibility + usability).
-        {
-            HWND hEdit = GetDlgItem(wnd, IDC_THREADS_EDIT);
-            HWND hSpin = GetDlgItem(wnd, IDC_THREADS_SPIN);
-            SendMessageW(hSpin, UDM_SETBUDDY,   (WPARAM)hEdit, 0);
-            SendMessageW(hSpin, UDM_SETRANGE32,  0, 64);
-            SendMessageW(hSpin, UDM_SETPOS32,    0,
-                         (LPARAM)(int)cfg_analysis_threads.get());
-        }
-        // Also set the edit text explicitly (UDM_SETPOS32 doesn't update the buddy).
-        SetDlgItemInt(wnd, IDC_THREADS_EDIT,
-            static_cast<UINT>(cfg_analysis_threads.get()), FALSE);
-
         // Load-preset combo
         const char* presets[] = {
             "Standard (flats)", "Standard (sharps)", "Camelot", "Open Key"
@@ -268,26 +239,10 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
             }
             if ((ctrl == IDC_TAG_NAME      && notif == EN_CHANGE) ||
                 (ctrl == IDC_SKIP_EXISTING && notif == BN_CLICKED) ||
-                (ctrl == IDC_AUTO_WRITE    && notif == BN_CLICKED) ||
-                (ctrl == IDC_THREADS_EDIT  && notif == EN_CHANGE))
+                (ctrl == IDC_AUTO_WRITE    && notif == BN_CLICKED))
                 self->OnChanged();
             if (ctrl >= IDC_KEY_CODE_0 && ctrl <= IDC_KEY_CODE_24 && notif == EN_CHANGE)
                 self->OnChanged();
-        }
-        break;
-    case WM_NOTIFY:
-        if (self) {
-            NMHDR* hdr = reinterpret_cast<NMHDR*>(lp);
-            if (hdr->idFrom == IDC_THREADS_SPIN && hdr->code == UDN_DELTAPOS) {
-                // Update the edit box immediately so HasChanged() sees the new
-                // value in the same message pump cycle.
-                NMUPDOWN* pud = reinterpret_cast<NMUPDOWN*>(lp);
-                int newval = pud->iPos + pud->iDelta;
-                if (newval < 0)  newval = 0;
-                if (newval > 64) newval = 64;
-                SetDlgItemInt(wnd, IDC_THREADS_EDIT, static_cast<UINT>(newval), FALSE);
-                self->OnChanged();
-            }
         }
         break;
     case WM_NCDESTROY:
@@ -315,12 +270,6 @@ void CKeyPreferences::apply() {
     cfg_skip_existing = IsDlgButtonChecked(m_wnd, IDC_SKIP_EXISTING) ? 1 : 0;
     cfg_auto_write    = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    ? 1 : 0;
 
-    BOOL ok = FALSE;
-    int threads = static_cast<int>(GetDlgItemInt(m_wnd, IDC_THREADS_EDIT, &ok, FALSE));
-    if (!ok || threads < 0) threads = 0;
-    if (threads > 64)       threads = 64;
-    cfg_analysis_threads = static_cast<int64_t>(threads);
-
     pfc::string8 codes[25];
     ReadCustomCodesFromGrid(codes);
     pfc::string8 serialized;
@@ -338,7 +287,6 @@ void CKeyPreferences::reset() {
     SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_SETCURSEL, 0, 0);
     CheckDlgButton(m_wnd, IDC_SKIP_EXISTING, BST_UNCHECKED);
     CheckDlgButton(m_wnd, IDC_AUTO_WRITE,    BST_UNCHECKED);
-    SetDlgItemInt(m_wnd, IDC_THREADS_EDIT, 0, FALSE);
     for (int i = 0; i <= 24; ++i)
         SetItemUtf8(m_wnd, IDC_KEY_CODE_0 + i, "");
     cfg_notation_migrated = 1; // don't re-run migration after manual reset
@@ -360,12 +308,6 @@ bool CKeyPreferences::HasChanged() {
     bool aw   = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    != BST_UNCHECKED;
     if (skip != (cfg_skip_existing.get() != 0)) return true;
     if (aw   != (cfg_auto_write.get()    != 0)) return true;
-
-    BOOL ok = FALSE;
-    int threads = static_cast<int>(GetDlgItemInt(m_wnd, IDC_THREADS_EDIT, &ok, FALSE));
-    if (!ok || threads < 0) threads = 0;
-    if (threads > 64)       threads = 64;
-    if (static_cast<int64_t>(threads) != cfg_analysis_threads.get()) return true;
 
     // Compare custom codes by parsed entries (avoids false positive from
     // "" stored vs. tab-separated serialization of 25 empty fields)

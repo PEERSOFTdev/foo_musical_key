@@ -61,12 +61,6 @@ BEGIN
     AUTOCHECKBOX    "Automatically write key tag to file after detection",
                     IDC_AUTO_WRITE,    7, 57, 250, 10
 
-    LTEXT           "Analysis threads (0 = auto):",
-                    IDC_THREADS_LABEL, 7, 72, 120, 8
-    EDITTEXT        IDC_THREADS_EDIT,  132, 70, 28, 12, ES_NUMBER | WS_TABSTOP
-    CONTROL         "",IDC_THREADS_SPIN,"msctls_updown32",
-                    UDS_ALIGNRIGHT | UDS_ARROWKEYS | UDS_SETBUDDYINT, 0, 0, 0, 0
-
     GROUPBOX        "Custom key codes", IDC_CUSTOM_GROUPBOX, 4, 88, 382, 246
 
     LTEXT           "Load preset:",    IDC_LOAD_PRESET_CAP, 10, 101, 55, 8

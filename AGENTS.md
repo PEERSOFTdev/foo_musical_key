@@ -59,7 +59,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 | MIDI output | `src/midi_output.cpp` | Win32 `midiOut*` wrapper |
 | K-S algorithm | `src/key_profile.h` | pitch-class histogram matching |
 | Tag write | `src/file_info_filter_key.cpp` | async file tag mutation |
-| Preferences | `src/preferences.cpp` | tag name, notation, grid custom codes, parallel-analysis options |
+| Preferences | `src/preferences.cpp` | tag name, notation, grid custom codes |
 | Notations | `src/key_notations.h` | Standard flats/sharps, Camelot, Open Key, Custom tables |
 
 SDK projects live under `foobar2000-sdk/` — referenced as `.vcxproj` dependencies, not modified.

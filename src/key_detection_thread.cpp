@@ -4,10 +4,6 @@
 #include "file_info_filter_key.h"
 #include "preferences.h"
 #include "key_notations.h"
-#include <atomic>
-#include <memory>
-#include <mutex>
-#include <thread>
 #include <vector>
 #include <algorithm>
 
@@ -54,13 +50,12 @@ static const char* resolve_key_str(KeyFinder::key_t key, KeyNotation notation,
 }
 
 // ---------------------------------------------------------------------------
-// run() — sequential or parallel analysis
+// run() — sequential analysis
 // ---------------------------------------------------------------------------
 void key_detection_thread::run(threaded_process_status& status, abort_callback& abort) {
     const t_size total      = m_tracks.get_count();
     const auto   notation   = static_cast<KeyNotation>((int)foo_musical_key::cfg_notation.get());
     const bool   skip_exist = (foo_musical_key::cfg_skip_existing.get() != 0);
-    const int    nthreads   = foo_musical_key::compute_thread_count();
 
     // Snapshot config so on_done() uses the same tag name and auto-write setting
     m_tag_name_snapshot = foo_musical_key::cfg_tag_name.get();
@@ -89,166 +84,38 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
         }
     }
 
-    if (nthreads <= 1) {
-        // ---- Sequential path ----
-        for (t_size i = 0; i < total; ++i) {
-            abort.check();
-            if (skip_flags[i]) { status.set_progress(i + 1, total); continue; }
+    // ---- Sequential analysis ----
+    // Audio decode must run on the threaded_process thread (foobar2000 I/O is not
+    // safe from raw std::threads), and parallel analysis of in-memory tracks is
+    // memory-bandwidth bound rather than CPU bound (see docs/TODO.md), so a single
+    // decode+analyse pass per track is the fastest reliable option.
+    for (t_size i = 0; i < total; ++i) {
+        abort.check();
+        if (skip_flags[i]) { status.set_progress(i + 1, total); continue; }
 
-            metadb_handle_ptr track = m_tracks[i];
-            status.set_item_path(track->get_path());
-            status.set_progress(i, total);
-            status.set_progress_secondary(0, 1);
+        metadb_handle_ptr track = m_tracks[i];
+        status.set_item_path(track->get_path());
+        status.set_progress(i, total);
+        status.set_progress_secondary(0, 1);
 
-            KeyFinder::key_t key = KeyFinder::SILENCE;
-            try {
-                key = detect_key(track, status, abort);
-            }
-            catch (const foobar2000_io::exception_aborted&) { throw; }
-            catch (const std::exception&) { ++m_error_count; status.set_progress(i + 1, total); continue; }
-
-            status.set_progress(i + 1, total);
-            if (key == KeyFinder::SILENCE) { ++m_silence_count; continue; }
-
-            const char* key_str = resolve_key_str(key, notation, cache);
-            m_key_strings.set_item(i, key_str);
-            ++m_detected;
-
-            file_info_impl info;
-            if (track->get_info(info)) {
-                info.meta_set(tag_name, key_str);
-                m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
-            }
+        KeyFinder::key_t key = KeyFinder::SILENCE;
+        try {
+            key = detect_key(track, status, abort);
         }
-    } else {
-        // ---- Parallel path ----
-        //
-        // Two-phase design, processed in fixed-size batches to bound memory:
-        //
-        // Phase 1 — Decode (this thread, sequential, up to num_kf tracks at once):
-        //   Audio decoding goes through foobar2000's I/O subsystem which is not
-        //   safe to call from raw std::threads.  Decoding on the threaded_process
-        //   thread avoids all I/O serialisation issues.
-        //
-        // Phase 2 — Analyse (worker threads, per batch):
-        //   Workers only call kf.keyOfAudio() — pure CPU work with no foobar2000
-        //   calls.  FFTW plan *execution* with separate plan instances is thread-safe.
-        //   A fresh Workspace (and therefore FFTW plan) is created per keyOfAudio()
-        //   call; with FFTW_ESTIMATE the mutex hold time is on the order of
-        //   microseconds — negligible vs. the hundreds-of-milliseconds analysis.
-        //
-        // Batch size = num_kf: at most num_kf decoded AudioData objects are in
-        // memory simultaneously.
+        catch (const foobar2000_io::exception_aborted&) { throw; }
+        catch (const std::exception&) { ++m_error_count; status.set_progress(i + 1, total); continue; }
 
-        struct DecodedItem {
-            t_size               track_idx;
-            KeyFinder::AudioData audio;
-        };
-        struct AnalResult {
-            t_size           track_idx;
-            KeyFinder::key_t key;
-            bool             error;
-        };
+        status.set_progress(i + 1, total);
+        if (key == KeyFinder::SILENCE) { ++m_silence_count; continue; }
 
-        // Pre-create KeyFinder instances once (their internal factories are
-        // non-trivial; creating them sequentially avoids any construction races).
-        const int num_kf = std::min<int>(nthreads, static_cast<int>(total));
-        std::vector<std::unique_ptr<KeyFinder::KeyFinder>> kf_pool;
-        kf_pool.reserve(num_kf);
-        for (int k = 0; k < num_kf; ++k)
-            kf_pool.emplace_back(std::make_unique<KeyFinder::KeyFinder>());
+        const char* key_str = resolve_key_str(key, notation, cache);
+        m_key_strings.set_item(i, key_str);
+        ++m_detected;
 
-        t_size track_i = 0;
-
-        while (track_i < total) {
-
-            // --- Decode phase: fill one batch ---
-            std::vector<DecodedItem> batch;
-            batch.reserve(static_cast<size_t>(num_kf));
-
-            while (track_i < total && static_cast<int>(batch.size()) < num_kf) {
-                abort.check();
-                if (skip_flags[track_i]) {
-                    status.set_progress(track_i + 1, total);
-                    ++track_i;
-                    continue;
-                }
-                metadb_handle_ptr track = m_tracks[track_i];
-                status.set_item_path(track->get_path());
-                status.set_progress(track_i, total);
-                status.set_progress_secondary(0, 1);
-                try {
-                    DecodedItem item;
-                    item.track_idx = track_i;
-                    if (decode_audio(track, item.audio, &status, abort))
-                        batch.push_back(std::move(item));
-                    else
-                        ++m_silence_count;
-                }
-                catch (const foobar2000_io::exception_aborted&) { throw; }
-                catch (const std::exception&) { ++m_error_count; }
-                status.set_progress(track_i + 1, total);
-                ++track_i;
-            }
-
-            if (batch.empty()) continue;
-
-            // --- Analyse phase: run this batch in parallel ---
-            const size_t batch_sz = batch.size();
-            const int    this_kf  = num_kf < static_cast<int>(batch_sz) ? num_kf : static_cast<int>(batch_sz);
-
-            std::atomic<size_t> next_di(0);
-            std::atomic<bool>   abort_flag(false);
-            std::atomic<size_t> done_count(0);
-            // Pre-sized vector: each worker writes to its own slot, no mutex needed.
-            std::vector<AnalResult> results(batch_sz);
-
-            auto batch_worker = [&](int kf_idx) {
-                KeyFinder::KeyFinder& kf = *kf_pool[kf_idx];
-                while (true) {
-                    if (abort_flag.load()) return;
-                    size_t di = next_di.fetch_add(1);
-                    if (di >= batch_sz) return;
-                    KeyFinder::key_t key = KeyFinder::SILENCE;
-                    bool error = false;
-                    try { key = kf.keyOfAudio(batch[di].audio); }
-                    catch (...) { error = true; }
-                    results[di] = {batch[di].track_idx, key, error};
-                    ++done_count;
-                }
-            };
-
-            std::vector<std::thread> batch_workers;
-            batch_workers.reserve(this_kf);
-            for (int k = 0; k < this_kf; ++k)
-                batch_workers.emplace_back(batch_worker, k);
-
-            status.set_item_path("Analysing (parallel)\u2026");
-            status.set_progress_secondary(0, 1);
-            while (done_count.load() < batch_sz && !abort_flag.load()) {
-                try { abort.check(); } catch (...) { abort_flag = true; break; }
-                Sleep(50);
-            }
-            for (auto& w : batch_workers) if (w.joinable()) w.join();
-
-            if (abort_flag.load()) throw foobar2000_io::exception_aborted();
-
-            // Apply batch results; audio memory freed when batch goes out of scope.
-            for (auto& r : results) {
-                if (r.error)                       { ++m_error_count;   continue; }
-                if (r.key == KeyFinder::SILENCE)   { ++m_silence_count; continue; }
-                const char* key_str = resolve_key_str(r.key, notation, cache);
-                m_key_strings.set_item(r.track_idx, key_str);
-                ++m_detected;
-                file_info_impl info;
-                if (m_tracks[r.track_idx]->get_info(info)) {
-                    info.meta_set(tag_name, key_str);
-                    m_hint_list->add_hint_forced(
-                        m_tracks[r.track_idx], info,
-                        m_tracks[r.track_idx]->get_filestats(), true);
-                }
-            }
-            // batch and results go out of scope here; audio memory is freed.
+        file_info_impl info;
+        if (track->get_info(info)) {
+            info.meta_set(tag_name, key_str);
+            m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
         }
     }
 }

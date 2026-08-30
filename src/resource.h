@@ -15,9 +15,6 @@
 // Preferences -- new controls (v1.2.0)
 #define IDC_SKIP_EXISTING       1020
 #define IDC_AUTO_WRITE          1021
-#define IDC_THREADS_LABEL       1022
-#define IDC_THREADS_EDIT        1023
-#define IDC_THREADS_SPIN        1024
 #define IDC_LOAD_PRESET         1025
 #define IDC_LOAD_PRESET_BTN     1026
 
