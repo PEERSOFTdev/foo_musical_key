@@ -1,0 +1,65 @@
+# foo_musical_key — agent instructions
+
+## What this is
+
+A foobar2000 component (`.fb2k-component`) that detects musical keys of selected tracks using libkeyfinder or by ear via a MIDI piano keyboard dialog.
+
+## Build
+
+```powershell
+# x64 Release
+msbuild foo_musical_key.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /p:VcpkgEnableManifest=true /m /v:m /nologo
+
+# x86 Release
+msbuild foo_musical_key.sln /p:Configuration=Release /p:Platform=x86 /p:PlatformToolset=v143 /p:VcpkgEnableManifest=true /m /v:m /nologo
+
+# Package (after both archs built)
+pwsh .\scripts\package.ps1 -RequireBothArchitectures
+```
+
+Output DLLs: `x64\Release\foo_musical_key.dll`, `Win32\Release\foo_musical_key.dll`
+Package output: `dist\foo_musical_key-<version>.fb2k-component`
+
+## Prerequisites
+
+- Visual Studio 2022 (v143 toolset), C++ desktop workload, ATL/MFC
+- WTL 10.x headers — installed via NuGet, copied into MSVC `atlmfc\include` (see `docs/BUILD.md`)
+- vcpkg with `vcpkg integrate install` — resolves `libkeyfinder` via `vcpkg.json`
+
+## Key facts
+
+- **Single project** — one `.vcxproj`, one `.sln`, all source in `src/`
+- **No tests** — test framework not set up (noted in `docs/TODO.md`)
+- **No linter, formatter, or typecheck** — C++ MSVC project, none configured
+- **Version source of truth** — `DECLARE_COMPONENT_VERSION` in `src/foo_musical_key.cpp:5` (currently `1.2.0`)
+- **Default tag name** — `Initial Key` (constant `kDefaultTagName` in `src/preferences.h`)
+- **Native code** — C++17, Windows-only, Win32 dialogs, `midiOut*` API
+
+## Git conventions
+
+- **GPG-signed commits required** — `.githooks/post-commit` auto-resets unsigned commits; `.githooks/pre-push` rejects unsigned commits
+- Hooks are activated via `core.hooksPath=.githooks` (already set)
+- Tags (`v*`) trigger the release workflow
+- Pre-commit code review required: Do a rubberduck review of currently uncommitted changes; pass the rubberduck output to code review; if the code review results in further required changes, perform them and repeat this step until no changes to do.
+
+## CI
+
+- `.github/workflows/build.yml` — builds both archs, packages, uploads artifacts
+- `.github/workflows/release.yml` — same + publishes GitHub Release on `v*` tags
+
+## Architecture
+
+| Entrypoint | File | Role |
+|---|---|---|
+| Component identity | `src/foo_musical_key.cpp` | version, help URL |
+| Context menu | `src/contextmenu.cpp` | 3 commands: Detect / Detect manually / Write to file |
+| Worker | `src/key_detection_thread.cpp` | batch analysis + DB commit |
+| Libkeyfinder bridge | `src/key_detector.cpp` | decode PCM → KeyFinder |
+| Manual dialog | `src/manual_key_dialog.cpp` | by-ear MIDI piano dialog |
+| MIDI output | `src/midi_output.cpp` | Win32 `midiOut*` wrapper |
+| K-S algorithm | `src/key_profile.h` | pitch-class histogram matching |
+| Tag write | `src/file_info_filter_key.cpp` | async file tag mutation |
+| Preferences | `src/preferences.cpp` | tag name, notation, grid custom codes, parallel-analysis options |
+| Notations | `src/key_notations.h` | Standard flats/sharps, Camelot, Open Key, Custom tables |
+
+SDK projects live under `foobar2000-sdk/` — referenced as `.vcxproj` dependencies, not modified.
