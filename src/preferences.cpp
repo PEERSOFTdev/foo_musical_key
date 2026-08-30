@@ -143,11 +143,17 @@ private:
 void CKeyPreferences::UpdateCustomGridEnabled() {
     int sel = static_cast<int>(SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_GETCURSEL, 0, 0));
     bool custom = (sel == static_cast<int>(KeyNotation::Custom));
-    BOOL en = custom ? TRUE : FALSE;
-    for (int i = 0; i <= 24; ++i)
-        EnableWindow(GetDlgItem(m_wnd, IDC_KEY_CODE_0 + i), en);
-    EnableWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET),     en);
-    EnableWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET_BTN), en);
+    // Hide the whole custom-key-code section unless Custom notation is chosen,
+    // so neither sighted users nor screen readers see unusable controls.
+    int show = custom ? SW_SHOW : SW_HIDE;
+    ShowWindow(GetDlgItem(m_wnd, IDC_CUSTOM_GROUPBOX), show);
+    ShowWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET_CAP), show);
+    ShowWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET),     show);
+    ShowWindow(GetDlgItem(m_wnd, IDC_LOAD_PRESET_BTN), show);
+    for (int i = 0; i <= 24; ++i) {
+        ShowWindow(GetDlgItem(m_wnd, IDC_KEY_LABEL_0 + i), show);
+        ShowWindow(GetDlgItem(m_wnd, IDC_KEY_CODE_0  + i), show);
+    }
 }
 
 void CKeyPreferences::LoadPresetIntoGrid(int preset_idx) {

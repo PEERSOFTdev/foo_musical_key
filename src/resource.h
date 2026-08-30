@@ -50,3 +50,35 @@
 #define IDC_KEY_CODE_22     1052
 #define IDC_KEY_CODE_23     1053
 #define IDC_KEY_CODE_24     1054
+
+// Static caption labels for the custom key code grid (0..23 = keys, 24 = silence).
+// Unique IDs so the whole grid can be hidden/shown as a unit.
+#define IDC_KEY_LABEL_0     1060
+#define IDC_KEY_LABEL_1     1061
+#define IDC_KEY_LABEL_2     1062
+#define IDC_KEY_LABEL_3     1063
+#define IDC_KEY_LABEL_4     1064
+#define IDC_KEY_LABEL_5     1065
+#define IDC_KEY_LABEL_6     1066
+#define IDC_KEY_LABEL_7     1067
+#define IDC_KEY_LABEL_8     1068
+#define IDC_KEY_LABEL_9     1069
+#define IDC_KEY_LABEL_10    1070
+#define IDC_KEY_LABEL_11    1071
+#define IDC_KEY_LABEL_12    1072
+#define IDC_KEY_LABEL_13    1073
+#define IDC_KEY_LABEL_14    1074
+#define IDC_KEY_LABEL_15    1075
+#define IDC_KEY_LABEL_16    1076
+#define IDC_KEY_LABEL_17    1077
+#define IDC_KEY_LABEL_18    1078
+#define IDC_KEY_LABEL_19    1079
+#define IDC_KEY_LABEL_20    1080
+#define IDC_KEY_LABEL_21    1081
+#define IDC_KEY_LABEL_22    1082
+#define IDC_KEY_LABEL_23    1083
+#define IDC_KEY_LABEL_24    1084
+
+// Groupbox frame and "Load preset:" caption for the custom key code section.
+#define IDC_CUSTOM_GROUPBOX 1085
+#define IDC_LOAD_PRESET_CAP 1086
