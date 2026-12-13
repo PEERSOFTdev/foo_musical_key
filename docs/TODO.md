@@ -20,6 +20,9 @@ Feedback and requests: the
   whole-track detection of generated audio, run in CI for both architectures.
 - Built with the current foobar2000 SDK (2026-12-03), still supporting
   foobar2000 1.5 and 1.6.
+- Fixed a crash in foobar2000 1.6 (v1.2.0 crashed it at start-up); settings
+  saved by v1.2.0 in foobar2000 2.x are kept. Checked automatically in test
+  installs of foobar2000 2.26.3 and 1.6.20. Not released yet.
 - Parallel analysis was tried in v1.2.0 and removed again: with whole tracks
   in memory it was limited by memory speed and did not pay off. It comes back
   after the memory work below (measurements in `HANDOFF.md` 3.4).

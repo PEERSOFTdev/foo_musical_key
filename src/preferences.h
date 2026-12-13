@@ -8,11 +8,11 @@ namespace foo_musical_key {
     // Default tag name. Defined here so all TUs share one definition.
     inline constexpr char kDefaultTagName[] = "Initial Key";
 
-    extern cfg_var_modern::cfg_string cfg_tag_name;
-    extern cfg_var_modern::cfg_int    cfg_notation;
-    extern cfg_var_modern::cfg_int    cfg_skip_existing;
-    extern cfg_var_modern::cfg_int    cfg_auto_write;
-    extern cfg_var_modern::cfg_string cfg_custom_codes;
+    extern cfg_string cfg_tag_name;
+    extern cfg_int    cfg_notation;
+    extern cfg_int    cfg_skip_existing;
+    extern cfg_int    cfg_auto_write;
+    extern cfg_string cfg_custom_codes;
 
     // Reads cfg_custom_codes through core::parse_custom_codes().
     // Missing or empty entries stay empty (callers fall back to Standard flats).

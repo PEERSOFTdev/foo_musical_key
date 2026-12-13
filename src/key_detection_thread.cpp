@@ -17,6 +17,15 @@ key_detection_thread::key_detection_thread(metadb_handle_list_cref tracks)
 }
 
 void key_detection_thread::start(HWND parent) {
+    // Main thread: take the settings snapshot run() works with (see header).
+    m_notation_snapshot      = static_cast<KeyNotation>(static_cast<int>(foo_musical_key::cfg_notation.get()));
+    m_skip_existing_snapshot = (foo_musical_key::cfg_skip_existing.get() != 0);
+    m_auto_write_snapshot    = (foo_musical_key::cfg_auto_write.get() != 0);
+    m_tag_name_snapshot      = foo_musical_key::cfg_tag_name.get();
+    if (m_tag_name_snapshot.is_empty()) m_tag_name_snapshot = foo_musical_key::kDefaultTagName;
+    if (m_notation_snapshot == KeyNotation::Custom)
+        m_custom_codes_snapshot = foo_musical_key::get_custom_codes();
+
     const unsigned flags =
         threaded_process::flag_show_abort |
         threaded_process::flag_show_progress_dual |
@@ -32,19 +41,10 @@ void key_detection_thread::start(HWND parent) {
 // ---------------------------------------------------------------------------
 void key_detection_thread::run(threaded_process_status& status, abort_callback& abort) {
     const t_size total      = m_tracks.get_count();
-    const auto   notation   = static_cast<KeyNotation>((int)foo_musical_key::cfg_notation.get());
-    const bool   skip_exist = (foo_musical_key::cfg_skip_existing.get() != 0);
-
-    // Snapshot config so on_done() uses the same tag name and auto-write setting
-    m_tag_name_snapshot = foo_musical_key::cfg_tag_name.get();
-    if (m_tag_name_snapshot.is_empty()) m_tag_name_snapshot = foo_musical_key::kDefaultTagName;
-    m_auto_write_snapshot = (foo_musical_key::cfg_auto_write.get() != 0);
-
-    // Read once per batch, so every track uses the same codes even if the
-    // preferences change while the batch runs.
-    const foo_musical_key::core::CustomCodes custom_codes =
-        (notation == KeyNotation::Custom) ? foo_musical_key::get_custom_codes()
-                                          : foo_musical_key::core::CustomCodes{};
+    // Settings come only from the snapshot taken in start() on the main thread.
+    const KeyNotation notation  = m_notation_snapshot;
+    const bool        skip_exist = m_skip_existing_snapshot;
+    const foo_musical_key::core::CustomCodes& custom_codes = m_custom_codes_snapshot;
     m_hint_list = metadb_hint_list_v3::create();
 
     pfc::string8 tag_name = m_tag_name_snapshot;

@@ -106,13 +106,24 @@ An incremental build only reports warnings from the files it recompiles, so use 
 ## Checking that the component loads in foobar2000
 
 ```powershell
-pwsh -NoProfile -File .\scripts\fb2k-smoke.ps1             # x64 and x86
-pwsh -NoProfile -File .\scripts\fb2k-smoke.ps1 -Arch x64   # one architecture
+pwsh -NoProfile -File .\scripts\fb2k-smoke.ps1                    # all targets
+pwsh -NoProfile -File .\scripts\fb2k-smoke.ps1 -Target x86-1.6    # one target
 ```
 
-This never touches a real foobar2000. It uses throwaway portable foobar2000 2.26.3 installs in `..\fb2k-test\musical-key\<arch>`, created on first use by unpacking (not running) the pinned, hash- and signature-checked installers in `..\fb2k-test\installers`, and restores the profile from `..\fb2k-test\<arch>-profile-baseline` before each run. These installers and baselines come from the sibling project foo_codepage_fixer (`scripts/setup-test-fb2k.ps1`, `scripts/fb2k-save-baseline.ps1`), which must have been set up once.
+Targets: `x64` and `x86` (foobar2000 2.26.3) and `x86-1.6` (foobar2000 1.6.20, 32-bit only, checking that target version 80 keeps 1.6 support).
 
-The script refuses to start while any foobar2000 is running, including a real one, so that neither the test launch nor `/exit` can reach it; close foobar2000 first. foobar2000 starts **minimised** for a few seconds per architecture, and a screen reader may announce it, so announce each run beforehand. The script passes when Windows lists `foo_musical_key.dll` among the process's modules and foobar2000 then exits cleanly on `foobar2000.exe /exit`; on failure it kills only the test process it started. It ends with a tone like `run-tests.ps1`.
+This never touches a real foobar2000. It uses throwaway portable installs in `..\fb2k-test\musical-key\<target>`, created by unpacking (not running) the pinned, hash- and signature-checked installers in `..\fb2k-test\installers`. For 2.x it restores the profile from `..\fb2k-test\<arch>-profile-baseline` before each run; the 2.26.3 installers and these baselines come from the sibling project foo_codepage_fixer (`scripts/setup-test-fb2k.ps1`, `scripts/fb2k-save-baseline.ps1`), which must have been set up once. foobar2000 1.6 has no baseline, so each run deletes its `profile` folder and it starts as new. The 1.6.20 installer (`foobar2000_v1.6.20.exe`) is not downloaded by any script; place the official, signed file in `..\fb2k-test\installers` by hand.
+
+The script refuses to start while any foobar2000 is running, including a real one, so that neither the test launch nor `/exit` can reach it; close foobar2000 first. foobar2000 starts **minimised** for a few seconds per architecture, and a screen reader may announce it, so announce each run beforehand. The script passes when Windows lists `foo_musical_key.dll` among the process's modules and foobar2000 then exits cleanly on `foobar2000.exe /exit`. It also starts foobar2000 with `FMK_SELFTEST_REPORT` pointing outside the install folder (and seeding requested), so the component's self-test guard must ignore it: foobar2000 must not quit by itself and no report may appear; on failure it kills only the test processes it started (including foobar2000's crash window from the same test install) and quotes any crash report foobar2000 wrote. It ends with a tone like `run-tests.ps1`.
+
+## Checking that settings survive in foobar2000
+
+```powershell
+pwsh -NoProfile -File .\scripts\fb2k-settings-test.ps1                    # all targets, current build
+pwsh -NoProfile -File .\scripts\fb2k-settings-test.ps1 -Target x64 -SeedDll ..\fb2k-test\musical-key\seed-cfg-var-modern\x64\foo_musical_key.dll
+```
+
+Uses the same throwaway installs and precautions as the load check, and the component's self-test (`src/self_test.cpp`), which does nothing unless the `FMK_SELFTEST_*` environment variables are set. A first run with `-SeedDll` (default: the current build) stores fixed non-default settings and quits foobar2000 normally; a second run with `-CheckDll` (default: the current build) on the same profile must report exactly those values. The second form checks that settings stored the v1.2.0 way (`cfg_var_modern`) are imported by the current build; the seed DLL there is a stand-in built before the switch to `cfg_var_legacy` (see `HANDOFF.md` 3.10). Pass several targets to `-Target` with `pwsh -Command`, because `-File` hands `x64,x86` over as one string.
 
 ## Packaging for foobar2000
 

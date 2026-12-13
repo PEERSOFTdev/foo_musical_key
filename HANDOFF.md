@@ -16,6 +16,9 @@ Last updated: 2026-12-13.
   whole-track libkeyfinder detection of generated audio, run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
 - Built against foobar2000 SDK 2026-12-03 in C++20, target 80 (3.7).
+- Loads and keeps its settings in foobar2000 2.26.3 (x64, x86) and 1.6.20
+  (x86), checked in throwaway installs (3.9, 3.10). v1.2.0 crashed 1.6;
+  fixed, with v1.2.0 settings imported on 2.x (3.10). Not released yet.
 - CI is green: run 49159072557 (commit `5c8fdf7`) built, tested and packaged
   both architectures.
 
@@ -108,6 +111,7 @@ asserts this, because the margin is within `/fp:fast` rounding.
 - The only local change: `FOOBAR2000_TARGET_VERSION 80` in
   `foobar2000/SDK/foobar2000-versions.h`, because the new default 81 would
   require foobar2000 2.0 (decision 6.5). Re-apply it after every SDK update.
+  `FOOBAR2000_SUPPORT_CFG_VAR_DOWNGRADE` stays 0 on purpose (3.10).
 - The SDK requires C++20 since 2026-09-16; both our projects now build with
   `stdcpp20`. Removed SDK APIs (filesystem_transacted, library_index,
   packet_decoder_streamparse, pfc-fb2k-hooks, autoref) are not used by `src/`.
@@ -133,13 +137,19 @@ asserts this, because the margin is within `/fp:fast` rounding.
   libkeyfinder is GPL-3.0, so foo_musical_key must stay GPL-3.0.
 - foobar2000.org documents no listing procedure for third-party components.
 
-### 3.9 The component loads in foobar2000 2.26.3 (x64 and x86)
+### 3.9 The component loads in foobar2000 2.26.3 (x64, x86) and 1.6.20 (x86)
 
-`scripts/fb2k-smoke.ps1` (2026-12-13, build of `648598d`: SDK 2026-12-03,
-target 80) started throwaway portable foobar2000 2.26.3 installs minimised,
-saw `foo_musical_key.dll` among each process's modules, and both exited
-cleanly on `foobar2000.exe /exit` ("PASSED ... (x64, x86)"); no foobar2000
-was left running.
+`scripts/fb2k-smoke.ps1` starts throwaway portable foobar2000 installs
+minimised, waits for `foo_musical_key.dll` among each process's modules and
+quits them with `foobar2000.exe /exit`. First pass on 2.26.3 x64 and x86 with
+the build of `648598d`. Since the fix in 3.10 it passes on all three targets
+(2.26.3 x64, 2.26.3 x86, 1.6.20 x86); no foobar2000 is left running. A crash
+report written during a run fails it and is quoted.
+
+- foobar2000 1.6.20 (official, signed, built 2026-10-02) was supplied by the
+  user; it is 32-bit only. Like 2.x, its portable mode keeps settings in a
+  `profile` subfolder; there is no saved baseline for it, so each run deletes
+  that folder and 1.6 starts as new.
 
 - The installs live in `..\fb2k-test\musical-key\<arch>`, unpacked (never
   run) from the pinned, hash- and signature-checked installers in
@@ -152,16 +162,79 @@ was left running.
 - foo_codepage_fixer goes further with an in-process self-test
   (`src/self_test.cpp`, `CPFIX_SELFTEST_*` variables): the component writes a
   report and closes foobar2000, and can run its context-menu command by GUID
-  on test files. That is the model for 6.6.
+  on test files. Our own `src/self_test.cpp` follows that model (3.10).
+
+### 3.10 v1.2.0 crashed foobar2000 1.6; settings now use cfg_var_legacy
+
+- Found by `fb2k-smoke.ps1` on 1.6.20: the component loaded, then foobar2000
+  bug-checked in `notation_migration_t::on_init` →
+  `cfg_var_modern::cfg_int::get` → `fb2k::configStore::get` (crash report
+  `failure_00000001.txt`). `src/preferences.cpp` used `cfg_var_modern::`
+  explicitly, which needs foobar2000 2.0's configStore. The released v1.2.0
+  had the same code at target 80, so it most likely never worked in 1.6.
+- Fix: plain `cfg_int`/`cfg_string`, which the SDK maps to `cfg_var_legacy`
+  at target 80. `notation_migration_t::on_init` first calls
+  `import_v120_settings()` (`src/preferences.cpp`): once (marker
+  `cfg_v120_imported`, new GUID), it copies the values v1.2.0 stored in
+  foobar2000 2.x's configStore into the legacy settings, looked up by
+  `fb2k::formatCfgVarName` of the same GUIDs ("cfg_var.<GUID>", the name
+  `cfg_var_modern` used), before the notation migration reads them.
+- Why not the SDK's `FOOBAR2000_SUPPORT_CFG_VAR_DOWNGRADE` /
+  `cfg_var_reader::downgrade_main()`, which was tried first and worked: it
+  deletes each configStore entry right after copying, while the legacy copy
+  reaches disk only at foobar2000's next settings save, so a crash or kill in
+  between would lose the user's settings (found by code review). The own
+  import deletes nothing; if foobar2000 dies before saving, the next start
+  imports again. The SDK switch stays 0, which also avoids an SDK C4100
+  warning it caused.
+- Legacy strings are not thread-safe, so `key_detection_thread` now takes its
+  whole settings snapshot in `start()` on the main thread instead of in
+  `run()` on the worker thread.
+- Evidence, all on throwaway installs with the final build (full rebuild):
+  - `fb2k-smoke.ps1`: PASSED on 2.26.3 x64, 2.26.3 x86, 1.6.20 x86.
+  - `fb2k-settings-test.ps1`: seeded non-default settings (UTF-8 tag name,
+    Custom notation, both switches on, 25 custom codes with an empty slot
+    and a non-ASCII one) survive a restart on all three targets.
+  - Migration: seeded by a build that still used `cfg_var_modern` (kept in
+    `..\fb2k-test\musical-key\seed-cfg-var-modern`, built from `163b527`
+    plus the self-test; stores settings exactly like v1.2.0), then read by
+    the new build: all values arrive, on 2.26.3 x64 and x86.
+  - Mutation: without the import call the migration test fails and the new
+    build reads only defaults ("Initial Key", notation 0, no custom codes),
+    i.e. v1.2.0 users would have lost their settings.
+  - Source kept: after seed and check runs, `config.sqlite` of the x64 test
+    profile still holds every v1.2.0 value under its "cfg_var.<GUID>" name
+    (read with sqlite3). With a mutation that deletes each string after
+    copying, the same query found no strings, so the query does tell the two
+    apart.
+- Observed on foobar2000 2.26.3: legacy settings are not stored in
+  configStore (the `cfg_v120_imported` marker never appears there), and when
+  a `cfg_var_modern` component reads a value missing from configStore,
+  foobar2000 appears to fill it from the legacy storage of the same GUID: a
+  check that started the old build again after a deleting import still saw
+  all values. So "start v1.2.0 again" cannot prove that the source was kept;
+  the database query above does.
+- The self-test (`src/self_test.cpp`) is inert unless `FMK_SELFTEST_REPORT`
+  is set: it then reports foobar2000's version, the architecture and all
+  settings, optionally after seeding them (`FMK_SELFTEST_SET_SETTINGS=1`),
+  and quits foobar2000 normally. It ships in the release DLL, so it acts only
+  when the report path lies in the folder of the running foobar2000.exe (as
+  in the throwaway installs); a stray variable in a user's environment cannot
+  make their foobar2000 quit or overwrite their settings. `fb2k-smoke.ps1`
+  checks this guard on every target (report path outside the install, with
+  seeding requested: foobar2000 must keep running and write nothing). Proof
+  that the check works: with the guard disabled, the x64 smoke run failed
+  with "foobar2000 exited by itself".
 
 ## 4. Not verified
 
 - The foobar2000-facing glue after the `src/core` refactor (`1a6724b`):
-  preferences page with Custom notation, batch detection, manual dialog. Only
-  the core logic and loading (3.9) are tested; a detection run inside
-  foobar2000 is not.
-- Loading in foobar2000 1.6 (target 80 should allow it; no 1.6 test install
-  exists).
+  preferences page with Custom notation, batch detection, manual dialog.
+  Tested are the core logic, loading (3.9) and settings storage (3.10); a
+  detection run inside foobar2000 and the dialogs are not.
+- Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
+  self-test to seed settings); the stand-in build in 3.10 stores them the
+  same way.
 - The end tone of `run-tests.ps1` (all automated runs used `-NoTone`).
 
 ## 5. Decisions
@@ -199,16 +272,17 @@ was left running.
   SDK allows it. Decided 2026-12-13; see 3.7 and 5.
 - **6.6** Can the foobar2000-facing code be tested automatically (for example
   a portable foobar2000 driven from the command line), or does it stay a
-  manual check? *Partly answered:* loading is tested automatically (3.9).
-  For detection, the plan is an `FMK_SELFTEST_*` self-test modelled on
-  foo_codepage_fixer's (3.9): run the "Detect" command by GUID on generated
-  audio and report the resulting tags. The dialogs stay a manual check.
+  manual check? *Partly answered:* loading (3.9) and settings storage and
+  migration (3.10) are tested automatically through the `FMK_SELFTEST_*`
+  self-test. Next: run the "Detect" command by GUID on generated audio and
+  report the resulting tags. The dialogs stay a manual check.
 - **6.7** Should the manual dialog wait for a second note before suggesting a
   key (see 3.6)?
 
 ## 7. Next steps
 
-1. In-process self-test that runs detection inside the throwaway foobar2000
-   (6.6), then a short manual check of the dialogs (4).
+1. Extend the self-test (3.10) to run detection inside the throwaway
+   foobar2000 (6.6), then a short manual check of the dialogs (4). The 1.6
+   crash fix (3.10) is worth a bug-fix release soon.
 2. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
 3. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.

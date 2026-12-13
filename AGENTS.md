@@ -51,7 +51,9 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 ## Testing in foobar2000
 
 - Never install into, start or reconfigure the user's real foobar2000; they rely on a screen reader.
-- `scripts/fb2k-smoke.ps1` checks that the component loads in throwaway portable foobar2000 2.26.3 installs (x64, x86) under `..\fb2k-test\musical-key\` (see `docs/BUILD.md`). It starts foobar2000 minimised: **tell the user before every run**, because the screen reader may announce the windows. Claude Code's auto mode may block the launch; then the user approves it or runs it. The script refuses to run while any foobar2000 is open (the user's real player included), so ask the user to close theirs first.
+- `scripts/fb2k-smoke.ps1` checks that the component loads in throwaway portable foobar2000 installs (2.26.3 x64 and x86, 1.6.20 x86) under `..\fb2k-test\musical-key\` (see `docs/BUILD.md`). It starts foobar2000 minimised: **tell the user before every run**, because the screen reader may announce the windows. Claude Code's auto mode may block the launch; then the user approves it or runs it. The script refuses to run while any foobar2000 is open (the user's real player included), so ask the user to close theirs first.
+- `scripts/fb2k-settings-test.ps1` checks through the component's self-test (`src/self_test.cpp`, `FMK_SELFTEST_*` environment variables, inert for users) that settings survive a restart; with `-SeedDll` it checks migration from another build, e.g. the `cfg_var_modern` stand-in for v1.2.0 in `..\fb2k-test\musical-key\seed-cfg-var-modern` (`HANDOFF.md` 3.10). Same precautions as the smoke test. Shared code: `scripts/fb2k-common.ps1`.
+- Settings must stay plain `cfg_int`/`cfg_string` (`cfg_var_legacy` at target 80); `cfg_var_modern` crashes foobar2000 1.6. Read settings on the main thread only; the batch worker uses the snapshot taken in `key_detection_thread::start()`.
 - Do not use the installs in `..\fb2k-test\x64` and `..\fb2k-test\x86`: they belong to the foo_codepage_fixer project's tests.
 
 ## Beads and handoff
@@ -89,4 +91,4 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 
 `src/core/` is header-only C++20 with no foobar2000 SDK dependency (libkeyfinder only), so the unit tests in `tests/` compile it directly. Keep it that way: logic that can be tested without foobar2000 belongs there, and the SDK-facing files call it.
 
-SDK projects live under `foobar2000-sdk/` (SDK 2026-12-03, kept in the repository) — referenced as `.vcxproj` dependencies. The only local change is `FOOBAR2000_TARGET_VERSION 80` in `foobar2000-sdk/foobar2000/SDK/foobar2000-versions.h`, for foobar2000 1.5/1.6 support; re-apply it after any SDK update (see `HANDOFF.md` 3.7).
+SDK projects live under `foobar2000-sdk/` (SDK 2026-12-03, kept in the repository) — referenced as `.vcxproj` dependencies. The only local change is `FOOBAR2000_TARGET_VERSION 80` in `foobar2000-sdk/foobar2000/SDK/foobar2000-versions.h`, for foobar2000 1.5/1.6 support; re-apply it after any SDK update (see `HANDOFF.md` 3.7). Do not enable `FOOBAR2000_SUPPORT_CFG_VAR_DOWNGRADE`: its import deletes the source before the copy is saved; `src/preferences.cpp` has its own non-deleting import (`HANDOFF.md` 3.10).

@@ -1,4 +1,6 @@
 #pragma once
+#include "core/custom_codes.h"
+#include "core/key_notations.h"
 
 // threaded_process_callback that detects musical keys for a list of tracks,
 // then commits the results into the foobar2000 metadata DB.
@@ -27,7 +29,13 @@ private:
     // Detected key strings parallel to m_tracks (empty = not detected); used for auto-write
     pfc::string_list_impl         m_key_strings;
 
-    // Snapshotted at run() time so on_done() uses the same configuration
-    pfc::string8                  m_tag_name_snapshot;
-    bool                          m_auto_write_snapshot = false;
+    // Settings snapshot, taken in start() on the main thread: the settings are
+    // cfg_var_legacy objects, whose strings must not be read from the worker
+    // thread while the preferences page may write them. run() and on_done()
+    // then use one consistent configuration for the whole batch.
+    pfc::string8                       m_tag_name_snapshot;
+    bool                               m_auto_write_snapshot    = false;
+    bool                               m_skip_existing_snapshot = false;
+    KeyNotation                        m_notation_snapshot      = KeyNotation::StandardFlats;
+    foo_musical_key::core::CustomCodes m_custom_codes_snapshot;
 };

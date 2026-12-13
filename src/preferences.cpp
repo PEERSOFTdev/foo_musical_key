@@ -6,21 +6,75 @@
 #include "core/custom_codes.h"
 #include "core/key_mapping.h"
 #include <SDK/cfg_var.h>
+#include <SDK/configStore.h>
 #include <SDK/coreDarkMode.h>
+#include <climits>
+
+// Defined in the SDK library (cfg_var.cpp) but declared in no SDK header; the
+// SDK's own cfg_var_legacy.cpp declares it the same way. It gives the name
+// cfg_var_modern stores a variable under: "cfg_var." + the GUID.
+namespace fb2k { pfc::string8 formatCfgVarName(const GUID&); }
 
 namespace foo_musical_key {
-    cfg_var_modern::cfg_string cfg_tag_name(guid_cfg_tag_name,           kDefaultTagName);
-    cfg_var_modern::cfg_int    cfg_notation(guid_cfg_notation,            0);
-    cfg_var_modern::cfg_int    cfg_skip_existing(guid_cfg_skip_existing,  0);
-    cfg_var_modern::cfg_int    cfg_auto_write(guid_cfg_auto_write,        0);
-    cfg_var_modern::cfg_string cfg_custom_codes(guid_cfg_custom_codes,    "");
+    // Plain cfg_string/cfg_int: the SDK maps them to cfg_var_legacy at
+    // FOOBAR2000_TARGET_VERSION 80, which foobar2000 1.5/1.6 can store.
+    // v1.2.0 used cfg_var_modern here, which needs foobar2000 2.0's
+    // configStore and crashed 1.6 (HANDOFF.md 3.10). The GUIDs stay the same,
+    // so import_v120_settings() finds what v1.2.0 stored.
+    cfg_string cfg_tag_name(guid_cfg_tag_name,           kDefaultTagName);
+    cfg_int    cfg_notation(guid_cfg_notation,            0);
+    cfg_int    cfg_skip_existing(guid_cfg_skip_existing,  0);
+    cfg_int    cfg_auto_write(guid_cfg_auto_write,        0);
+    cfg_string cfg_custom_codes(guid_cfg_custom_codes,    "");
 
     // Migration sentinel — stored as int (0 = not yet migrated, 1 = done)
-    static cfg_var_modern::cfg_int cfg_notation_migrated(guid_cfg_notation_migrated, 0);
+    static cfg_int cfg_notation_migrated(guid_cfg_notation_migrated, 0);
+
+    // 1 once the v1.2.0 settings have been copied (import_v120_settings()).
+    static cfg_int cfg_v120_imported(guid_cfg_v120_imported, 0);
 
     core::CustomCodes get_custom_codes() {
         const pfc::string8 raw = cfg_custom_codes.get();
         return core::parse_custom_codes(std::string_view(raw.get_ptr(), raw.get_length()));
+    }
+
+    // Copies the settings v1.2.0 stored with cfg_var_modern in foobar2000
+    // 2.x's configStore into the cfg_var_legacy settings, once.
+    //
+    // Deliberately not the SDK's cfg_var_reader::downgrade_main(): that deletes
+    // the configStore entries at once, while the legacy copies reach disk only
+    // at foobar2000's next settings save, so a crash in between would lose the
+    // user's settings. Here nothing is deleted: if foobar2000 dies before the
+    // copies (and cfg_v120_imported) are saved, the next start simply imports
+    // again from the untouched source. Going back to v1.2.0 also keeps them.
+    static void import_v120_settings() {
+        if (cfg_v120_imported.get() != 0) return;
+        // foobar2000 1.x has no configStore, and so no v1.2.0 settings there.
+        auto store = fb2k::configStore::tryGet();
+        if (store.is_valid()) {
+            auto import_int = [&store](cfg_int& var, const GUID& id) {
+                const pfc::string8 name = fb2k::formatCfgVarName(id);
+                // Two reads with different defaults tell "absent" from a
+                // stored value equal to either default (as the SDK does).
+                int64_t v = store->getConfigInt(name, INT64_MAX);
+                if (v == INT64_MAX) {
+                    v = store->getConfigInt(name, INT64_MIN);
+                    if (v == INT64_MIN) return;
+                }
+                var = static_cast<t_int32>(v);
+            };
+            auto import_string = [&store](cfg_string& var, const GUID& id) {
+                auto v = store->getConfigString(fb2k::formatCfgVarName(id), nullptr);
+                if (v.is_valid()) var = v->c_str();
+            };
+            import_string(cfg_tag_name,          guid_cfg_tag_name);
+            import_int   (cfg_notation,          guid_cfg_notation);
+            import_int   (cfg_skip_existing,     guid_cfg_skip_existing);
+            import_int   (cfg_auto_write,        guid_cfg_auto_write);
+            import_string(cfg_custom_codes,      guid_cfg_custom_codes);
+            import_int   (cfg_notation_migrated, guid_cfg_notation_migrated);
+        }
+        cfg_v120_imported = 1;
     }
 }
 
@@ -35,8 +89,11 @@ using core::grid_slot_to_key_t;
 class notation_migration_t : public initquit {
 public:
     void on_init() override {
+        // First take over what v1.2.0 stored; the migration below must see
+        // those values, not the defaults.
+        import_v120_settings();
         if (cfg_notation_migrated.get() == 0) {
-            cfg_notation = core::migrate_notation_index(cfg_notation.get());
+            cfg_notation = static_cast<t_int32>(core::migrate_notation_index(cfg_notation.get()));
             cfg_notation_migrated = 1;
         }
     }
@@ -244,7 +301,7 @@ void CKeyPreferences::apply() {
     int sel = static_cast<int>(
         SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_GETCURSEL, 0, 0));
     if (sel == CB_ERR) sel = 0;
-    cfg_notation = static_cast<int64_t>(sel);
+    cfg_notation = static_cast<t_int32>(sel);
 
     cfg_skip_existing = IsDlgButtonChecked(m_wnd, IDC_SKIP_EXISTING) ? 1 : 0;
     cfg_auto_write    = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    ? 1 : 0;

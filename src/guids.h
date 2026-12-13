@@ -29,6 +29,12 @@ static constexpr GUID guid_cfg_notation =
 static constexpr GUID guid_cfg_notation_migrated =
     { 0xd4f87c12, 0x3ae5, 0x4b91, { 0x8c, 0x60, 0x17, 0xfa, 0x2e, 0x84, 0x5d, 0x39 } };
 
+// cfg_var: set to 1 once settings that v1.2.0 stored in foobar2000 2.x's
+// configStore (cfg_var_modern) have been copied into the cfg_var_legacy
+// settings (HANDOFF.md 3.10)
+static constexpr GUID guid_cfg_v120_imported =
+    { 0x061b179e, 0x1979, 0x4847, { 0xb9, 0xa6, 0x17, 0xbd, 0x50, 0x1c, 0xca, 0x06 } };
+
 // Context menu item: "Detect key manually"
 static constexpr GUID guid_menu_detect_manual =
     { 0xb7f4c2d3, 0x9a1e, 0x4b56, { 0xaa, 0x5f, 0x12, 0x78, 0x3c, 0x4e, 0x9d, 0x01 } };

@@ -65,7 +65,7 @@ was measured to be memory-bandwidth bound rather than CPU bound
 fastest reliable option. The earlier statement that decoding must stay on the
 `threaded_process` thread is unverified and kept open as `HANDOFF.md` 6.1.
 
-`on_done()` commits the hint list (DB write), then optionally calls `metadb_io_v2::update_info_async` to write tags to disk. The full job configuration (tag name, notation, auto-write flag) is snapshotted at `run()` time to avoid races with preference changes during a long job.
+`on_done()` commits the hint list (DB write), then optionally calls `metadb_io_v2::update_info_async` to write tags to disk. The full job configuration (tag name, notation, custom codes, skip-existing and auto-write flags) is snapshotted in `start()` on the main thread, because the settings are `cfg_var_legacy` objects that must not be read from the worker thread, and so that one batch uses one configuration.
 
 ### 3. Audio decode and analysis
 
@@ -122,7 +122,7 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 
 ## Configuration model
 
-`src/preferences.cpp` stores persistent settings with `cfg_var_modern`:
+`src/preferences.cpp` stores persistent settings with plain `cfg_int`/`cfg_string`, which the SDK maps to `cfg_var_legacy` at target 80, so foobar2000 1.5/1.6 can store them (v1.2.0 used `cfg_var_modern`, which crashed 1.6). On start-up, `import_v120_settings()` copies, once and without deleting the source, any values v1.2.0 left in foobar2000 2.x's configStore (`HANDOFF.md` 3.10):
 
 | cfg_var | Type | Default | Purpose |
 |---------|------|---------|---------|
@@ -152,6 +152,8 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key |
 | `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
+| `src/self_test.cpp` | test hooks for the throwaway-foobar2000 scripts (`FMK_SELFTEST_*`), inert for users |
+| `scripts/fb2k-*.ps1` | throwaway-foobar2000 checks: load (`fb2k-smoke`), settings (`fb2k-settings-test`), shared code (`fb2k-common`) |
 | `src/stdafx.*` | precompiled header setup |
 | `src/foo_musical_key.rc` / `src/resource.h` | Windows resource metadata |
 | `foo_musical_key.vcxproj` | main project and vcpkg integration |
