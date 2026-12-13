@@ -37,10 +37,14 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 
-  <!-- Same vcpkg hook as foo_musical_key.vcxproj, so CI (VCPKG_ROOT) and a
-       machine with `vcpkg integrate install` both resolve doctest and libkeyfinder. -->
+  <!-- Same vcpkg hook as foo_musical_key.vcxproj: import via VCPKG_ROOT only
+       when `vcpkg integrate install` has not already loaded vcpkg, because a
+       second import raises MSB4011 (seen on the CI runner, which has both). -->
+  <PropertyGroup Condition="'$(VcpkgPropsImported)' != 'true' and '$(VCPKG_ROOT)' != '' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.props')">
+    <FooMusicalKeyImportsVcpkg>true</FooMusicalKeyImportsVcpkg>
+  </PropertyGroup>
   <Import Project="$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.props"
-          Condition="'$(VCPKG_ROOT)' != '' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.props')" />
+          Condition="'$(FooMusicalKeyImportsVcpkg)' == 'true'" />
 
   <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props"
@@ -110,5 +114,5 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.targets"
-          Condition="'$(VCPKG_ROOT)' != '' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.targets')" />
+          Condition="'$(FooMusicalKeyImportsVcpkg)' == 'true'" />
 </Project>

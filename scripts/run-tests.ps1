@@ -89,25 +89,33 @@ if (-not $SkipBuild) {
 
     # MSBuild repeats a warning per project that includes the header, so count unique lines.
     $warnings = @(Get-Content $warnLog | Where-Object { $_ -match ': warning ' } | Sort-Object -Unique)
-    # A warning is ours when its file sits directly in a folder named src or tests
-    # AND a file of that name exists in this repository's src\ or tests\ (both are
-    # flat). Matching the path's tail, not its prefix, keeps our warnings ours even
-    # when MSBuild prints the repository path in another form (subst drive, slashes,
-    # 8.3 names), while vcpkg's own ...\src\ build trees do not match.
-    # A warning with no file (linker/librarian) is ours when MSBuild's trailing
-    # [project] is one of our two projects.
-    $fileWarning = '^\s*(\d+>)?(?<path>.+?)\(\d+(,\d+)?\):\s*warning '
-    $toolWarning = '^\s*(\d+>)?(LINK|LIB)\s*:\s*warning '
-    $ownProject  = '[\\/](foo_musical_key|foo_musical_key_tests)\.vcxproj\]\s*$'
+    # A warning is ours when any of these holds:
+    #  - its file sits directly in a folder named src or tests AND a file of that
+    #    name exists in this repository's src\ or tests\ (both are flat);
+    #  - its file is one of our own project or solution files, by name, in any
+    #    folder (MSB warnings such as MSB4011, with or without a position);
+    #  - it is a linker, librarian or compiler command-line warning (no source
+    #    file) and MSBuild's trailing [project] is ours.
+    # Only the path's tail is compared, never its prefix, so the result does not
+    # depend on how MSBuild prints the repository path (subst drive, slashes,
+    # 8.3 short names), while vcpkg's own ...\src\ build trees do not match.
+    $fileWarning  = '^\s*(\d+>)?(?<path>.+?)(\(\d+(,\d+)?\))?\s*:\s*warning '
+    $toolWarning  = '^\s*(\d+>)?(LINK|LIB|cl)\s*:\s*(command line )?warning '
+    $ownProjFile  = '^foo_musical_key(_tests)?\.(vcxproj|sln)(\.metaproj)?$'
+    $ownProject   = '[\\/](foo_musical_key|foo_musical_key_tests)\.vcxproj\]\s*$'
     $ours = @($warnings | Where-Object {
-        if ($_ -match $fileWarning) {
-            $path = $Matches['path'] -replace '/', '\'
-            $leaf = Split-Path -Leaf $path
-            $dir  = Split-Path -Leaf (Split-Path -Parent $path)
-            ($dir -in 'src', 'tests') -and (Test-Path -LiteralPath (Join-Path $repoRoot "$dir\$leaf"))
-        } else {
-            ($_ -match $toolWarning) -and ($_ -match $ownProject)
-        }
+        $line = $_
+        if (($line -match $toolWarning) -and ($line -match $ownProject)) { return $true }
+        if ($line -notmatch $fileWarning) { return $false }
+        $path = $Matches['path'].Trim() -replace '/', '\'
+        $leaf = Split-Path -Leaf $path
+        if ($leaf -match $ownProjFile) { return $true }
+        # A bare tool name such as "LINK" has no parent, and Split-Path -Leaf
+        # would throw on the empty string.
+        $parent = Split-Path -Parent $path
+        if (-not $parent) { return $false }
+        $dir = Split-Path -Leaf $parent
+        ($dir -in 'src', 'tests') -and (Test-Path -LiteralPath (Join-Path $repoRoot "$dir\$leaf"))
     })
     Write-Step "warnings: $($ours.Count) in our sources, $($warnings.Count - $ours.Count) in third-party code (full list: $warnLog)."
     if ($ours.Count -gt 0) {

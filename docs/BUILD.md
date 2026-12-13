@@ -50,6 +50,8 @@ C:\vcpkg\vcpkg integrate install
 
 If your vcpkg lives somewhere else, set `VCPKG_ROOT` accordingly.
 
+`vcpkg integrate install` takes precedence: the projects import vcpkg through `VCPKG_ROOT` only when no user-wide integration has already loaded it, because a second import raises warning MSB4011. To build with a different vcpkg clone, run `vcpkg integrate install` from that clone (or `vcpkg integrate remove` first).
+
 ## Building
 
 ### x64 Release

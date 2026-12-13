@@ -52,9 +52,15 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
 
-  <!-- vcpkg integration (activated when VCPKG_ROOT is set, e.g. in CI) -->
+  <!-- vcpkg integration via VCPKG_ROOT, only when `vcpkg integrate install` has
+       not already loaded it (it sets VcpkgPropsImported earlier, from
+       Microsoft.Cpp.Default.props). The CI runner has both; importing twice
+       raises MSB4011, which run-tests counts as our warning. -->
+  <PropertyGroup Condition="'$(VcpkgPropsImported)' != 'true' and '$(VCPKG_ROOT)' != '' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.props')">
+    <FooMusicalKeyImportsVcpkg>true</FooMusicalKeyImportsVcpkg>
+  </PropertyGroup>
   <Import Project="$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.props"
-          Condition="'$(VCPKG_ROOT)' != '' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.props')" />
+          Condition="'$(FooMusicalKeyImportsVcpkg)' == 'true'" />
 
   <ImportGroup Label="ExtensionSettings" />
 
@@ -276,8 +282,8 @@
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <!-- vcpkg targets (activated when VCPKG_ROOT is set) -->
+  <!-- vcpkg targets, paired with the props import above -->
   <Import Project="$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.targets"
-          Condition="'$(VCPKG_ROOT)' != '' and Exists('$(VCPKG_ROOT)\scripts\buildsystems\msbuild\vcpkg.targets')" />
+          Condition="'$(FooMusicalKeyImportsVcpkg)' == 'true'" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>
