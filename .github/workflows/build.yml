@@ -46,29 +46,22 @@ jobs:
         shell: pwsh
         run: |
           $vcpkg = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } elseif (Test-Path "C:\vcpkg") { "C:\vcpkg" } else { throw "vcpkg not found" }
+          # vcpkg.json pins a builtin-baseline commit; the runner image's vcpkg
+          # clone may predate it or be shallow, and then cannot resolve it.
+          if ((git -C $vcpkg rev-parse --is-shallow-repository) -eq 'true') { git -C $vcpkg fetch --unshallow origin } else { git -C $vcpkg fetch origin }
           & "$vcpkg\bootstrap-vcpkg.bat" -disableMetrics
           & "$vcpkg\vcpkg" integrate install
           "VCPKG_ROOT=$vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Build Release x64
+      # run-tests.ps1 builds the whole solution (component + tests) from scratch,
+      # fails on any warning in src\ or tests\, and checks the exact test count.
+      - name: Build and test Release x64
         shell: pwsh
-        run: |
-          msbuild foo_musical_key.sln `
-            /p:Configuration=Release `
-            /p:Platform=x64 `
-            /p:PlatformToolset=v143 `
-            /p:VcpkgEnableManifest=true `
-            /m /v:m /nologo
+        run: .\scripts\run-tests.ps1 -Platform x64 -NoTone
 
-      - name: Build Release x86
+      - name: Build and test Release x86
         shell: pwsh
-        run: |
-          msbuild foo_musical_key.sln `
-            /p:Configuration=Release `
-            /p:Platform=x86 `
-            /p:PlatformToolset=v143 `
-            /p:VcpkgEnableManifest=true `
-            /m /v:m /nologo
+        run: .\scripts\run-tests.ps1 -Platform x86 -NoTone
 
       - name: Package component
         shell: pwsh

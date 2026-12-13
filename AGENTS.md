@@ -15,7 +15,12 @@ msbuild foo_musical_key.sln /p:Configuration=Release /p:Platform=x86 /p:Platform
 
 # Package (after both archs built)
 pwsh .\scripts\package.ps1 -RequireBothArchitectures
+
+# Build the solution and run the unit tests (x64 by default; -Platform x86, -Rebuild, -SkipBuild, -NoTone)
+pwsh -NoProfile -File .\scripts\run-tests.ps1
 ```
+
+From WSL, run the same script through Windows PowerShell 7: `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run-tests.ps1`.
 
 Output DLLs: `x64\Release\foo_musical_key.dll`, `Win32\Release\foo_musical_key.dll`
 Package output: `dist\foo_musical_key-<version>.fb2k-component`
@@ -24,12 +29,12 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 
 - Visual Studio 2022 (v143 toolset), C++ desktop workload, ATL/MFC
 - WTL 10.x headers — installed via NuGet, copied into MSVC `atlmfc\include` (see `docs/BUILD.md`)
-- vcpkg with `vcpkg integrate install` — resolves `libkeyfinder` via `vcpkg.json`
+- vcpkg with `vcpkg integrate install` — resolves `libkeyfinder` and `doctest` via `vcpkg.json`, pinned by `builtin-baseline` plus explicit `overrides`
 
 ## Key facts
 
-- **Single project** — one `.vcxproj`, one `.sln`, all source in `src/`
-- **No tests** — test framework not set up (noted in `docs/TODO.md`)
+- **Two projects** — the component (`foo_musical_key.vcxproj`, source in `src/`) and the unit tests (`tests/foo_musical_key_tests.vcxproj`), both in one `.sln`
+- **Tests** — doctest console program `foo_musical_key_tests.exe`, built next to the component DLL. `scripts/run-tests.ps1` fails on any build error, any warning in `src\` or `tests\`, any failed test, or a test-case count other than `$ExpectedTestCases` — update that constant whenever tests are added or removed. The test project compiles at `/W4` with warnings as errors.
 - **No linter, formatter, or typecheck** — C++ MSVC project, none configured
 - **Version source of truth** — `DECLARE_COMPONENT_VERSION` in `src/foo_musical_key.cpp:5` (currently `1.2.0`)
 - **Default tag name** — `Initial Key` (constant `kDefaultTagName` in `src/preferences.h`)
@@ -45,7 +50,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 
 ## CI
 
-- `.github/workflows/build.yml` — builds both archs, packages, uploads artifacts
+- `.github/workflows/build.yml` — builds and tests both archs via `scripts/run-tests.ps1`, packages, uploads artifacts
 - `.github/workflows/release.yml` — same + publishes GitHub Release on `v*` tags
 
 ## Architecture

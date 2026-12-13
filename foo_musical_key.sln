@@ -15,6 +15,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "foobar2000_component_client
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libPPUI", "foobar2000-sdk\libPPUI\libPPUI.vcxproj", "{7729EB82-4069-4414-964B-AD399091A03F}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "foo_musical_key_tests", "tests\foo_musical_key_tests.vcxproj", "{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -23,6 +25,14 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Debug|x64.ActiveCfg = Debug|x64
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Debug|x64.Build.0 = Debug|x64
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Debug|x86.ActiveCfg = Debug|Win32
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Debug|x86.Build.0 = Debug|Win32
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Release|x64.ActiveCfg = Release|x64
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Release|x64.Build.0 = Release|x64
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Release|x86.ActiveCfg = Release|Win32
+		{D7A3D6B6-41AF-4144-8C56-B2B2293430D0}.Release|x86.Build.0 = Release|Win32
 		{A961DBF8-76D6-4DA5-8A93-BEA4BEDE698D}.Debug|x64.ActiveCfg = Debug|x64
 		{A961DBF8-76D6-4DA5-8A93-BEA4BEDE698D}.Debug|x64.Build.0 = Debug|x64
 		{A961DBF8-76D6-4DA5-8A93-BEA4BEDE698D}.Debug|x86.ActiveCfg = Debug|Win32

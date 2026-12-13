@@ -80,6 +80,26 @@ Expected outputs:
 
 - `x64\Release\foo_musical_key.dll`
 - `Win32\Release\foo_musical_key.dll`
+- `x64\Release\foo_musical_key_tests.exe` and `Win32\Release\foo_musical_key_tests.exe` (unit tests, not shipped)
+
+Library versions are pinned in `vcpkg.json`: `builtin-baseline` fixes every port, and `overrides` name the exact versions of libkeyfinder, FFTW and doctest. To move to newer versions, change the baseline and the overrides together in one commit.
+
+## Running the tests
+
+```powershell
+pwsh -NoProfile -File .\scripts\run-tests.ps1                 # build x64 Release, then test
+pwsh -NoProfile -File .\scripts\run-tests.ps1 -Platform x86   # the 32-bit build
+pwsh -NoProfile -File .\scripts\run-tests.ps1 -Rebuild        # full rebuild, so every file's warnings are seen
+```
+
+The script prints its progress one line at a time and ends with a high tone on success or a low tone on failure (`-NoTone` turns the tone off). It fails when:
+
+- the build fails;
+- a file under `src\` or `tests\` produces a warning (warnings in the foobar2000 SDK are only counted and listed in `<platform>\Release\run-tests-warnings.log`);
+- any test fails;
+- the number of test cases is not exactly `$ExpectedTestCases` from the top of the script.
+
+An incremental build only reports warnings from the files it recompiles, so use `-Rebuild` before declaring a change warning-free.
 
 ## Packaging for foobar2000
 
@@ -99,15 +119,15 @@ If `-Version` is omitted, the script reads the version from `src\foo_musical_key
 
 - checks out submodules
 - installs WTL headers
-- prepares vcpkg
-- builds Release x64 and Win32
+- prepares vcpkg, first fetching its history so the `builtin-baseline` commit pinned in `vcpkg.json` can be resolved
+- builds Release x64 and Win32 and runs the unit tests, through `scripts/run-tests.ps1` (fails on a warning in `src\` or `tests\`, a failed test or a wrong test count)
 - packages the component
 - uploads DLLs and the `.fb2k-component` package as artifacts
 
 ### `release.yml`
 
 - runs on `v*` tags
-- performs the same build and packaging steps
+- performs the same build, test and packaging steps, so a release is never published when the tests fail
 - publishes the `.fb2k-component` file as a GitHub Release asset
 
 ## Troubleshooting
