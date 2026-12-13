@@ -105,6 +105,12 @@ GitHub Actions build x64 and Win32 binaries, package them with `scripts/package.
 - CI build workflow: [`.github/workflows/build.yml`](.github/workflows/build.yml)
 - Release workflow: [`.github/workflows/release.yml`](.github/workflows/release.yml)
 
+## Feedback
+
+Discussion, feature requests and bug reports are welcome in the
+[foo_musical_key thread on Hydrogenaudio](https://hydrogenaudio.org/index.php?topic=129518.0)
+or as [GitHub issues](https://github.com/PEERSOFTdev/foo_musical_key/issues).
+
 ## License
 
 This repository is licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).

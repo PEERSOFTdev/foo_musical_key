@@ -33,7 +33,7 @@ Candidates to evaluate:
 | Engine | Notes |
 |--------|-------|
 | [Essentia](https://essentia.upf.edu/) | Broad audio analysis library; includes a key extractor with configurable profiles; AGPLv3 for open-source use (commercial license available) |
-| [Queen Mary Vamp plugins](https://vamp-plugins.org/plugin-doc/qm-vamp-plugins.html) | Key detector plugin; excellent accuracy benchmarks; see also Hydrogenaudio [msg1083309](https://hydrogenaud.io/index.php/topic,121273.msg1083309.html) |
+| [Queen Mary Vamp plugins](https://vamp-plugins.org/plugin-doc/qm-vamp-plugins.html) | Key detector plugin; excellent accuracy benchmarks; see also Hydrogenaudio [msg1083309](https://hydrogenaudio.org/index.php/topic,129518.msg1083309.html#msg1083309) |
 | [Mixxx analyzer](https://github.com/mixxxdj/mixxx/blob/main/src/analyzer/analyzerkey.cpp) | Mixxx's own key detection wrapper over libkeyfinder; same dependency we already have |
 
 ## foobar2000 integration
