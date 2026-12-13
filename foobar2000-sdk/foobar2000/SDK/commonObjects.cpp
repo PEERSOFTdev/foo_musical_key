@@ -34,8 +34,8 @@ namespace {
         arrayImpl( fb2k::objRef const * in, size_t inCount) {
             m_content.set_data_fromptr( in, inCount );
         }
-		size_t count() const { return m_content.get_size(); }
-		service_ptr itemAt(size_t idx) const { return m_content[idx]; }
+		size_t count() const final { return m_content.get_size(); }
+		service_ptr itemAt(size_t idx) const final { return m_content[idx]; }
 
 	private:
 		pfc::array_staticsize_t< service_ptr > m_content;
@@ -54,30 +54,30 @@ namespace {
 			m_content.set_size_discard( 1 );
 			m_content[0] = in;
 		}
-		size_t count() const { return m_content.get_size(); }
-		fb2k::objRef itemAt( size_t idx ) const { return m_content[idx]; }
-		void remove( pfc::bit_array const & mask ) {
+		size_t count() const final { return m_content.get_size(); }
+		fb2k::objRef itemAt( size_t idx ) const final { return m_content[idx]; }
+		void remove( pfc::bit_array const & mask ) final {
 			pfc::remove_mask_t( m_content, mask );
 		}
-		void insert( fb2k::objRef obj, size_t at ) {
+		void insert( fb2k::objRef obj, size_t at ) final {
 			pfc::insert_t( m_content, obj, at );
 		}
-		void insertFrom( array::ptr objects, size_t at ) {
+		void insertFrom( array::ptr objects, size_t at ) final {
 			if (objects.get_ptr() == this) {
 				objects = arrayWithArray( objects );
 			}
 			pfc::insert_multi_t( m_content, *objects, objects->count(), at );
 		}
-		void reorder( const size_t * order, size_t count ) {
+		void reorder( const size_t * order, size_t count ) final {
 			if (count != m_content.get_size()) uBugCheck();
 			pfc::reorder_t( m_content, order, count );
 		}
 		
-		void resize( size_t newSize ) {
+		void resize( size_t newSize ) final {
 			m_content.set_size( newSize );
 		}
-		void setItem( fb2k::objRef obj, size_t atIndex ) {
-			if (atIndex > m_content.get_size()) uBugCheck();
+		void setItem( fb2k::objRef obj, size_t atIndex ) final {
+			if (atIndex >= m_content.get_size()) uBugCheck();
 			m_content[atIndex] = obj;
 		}
         void prealloc(size_t capacity) {
@@ -356,7 +356,7 @@ namespace {
     class objReceiverImpl : public objReceiver {
     public:
         objReceiverImpl( const objReceiverFunc_t & f ) : m_func(f) {}
-        void receiveObj(objRef obj) {
+        void receiveObj(objRef obj) override {
             m_func(obj);
         }
         
@@ -368,7 +368,7 @@ namespace {
         callOnReleaseImpl( std::function<void () > f_) : f(f_) {}
         std::function<void ()> f;
         
-        ~callOnReleaseImpl () {
+        ~callOnReleaseImpl () noexcept {
             try {
                 f();
             } catch(...) {}
@@ -441,7 +441,7 @@ namespace fb2k {
     
     array::ptr array::subset( pfc::bit_array const & mask ) const {
         auto out = arrayMutable::empty();
-        mask.walk( this->size(), [=] ( size_t w ) {
+        mask.walk( this->size(), [this, &out] ( size_t w ) {
             out->add( this->itemAt( w ) );
         } );
         return out->makeConst();

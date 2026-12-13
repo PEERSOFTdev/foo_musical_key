@@ -13,7 +13,7 @@ namespace pfc {
 		virtual t_size find(bool val, t_size start, t_ssize count) const;
 		bool operator[](t_size n) const { return get(n); }
 
-		t_size calc_count(bool val, t_size start, t_size count, t_size count_max = ~0) const;//counts number of vals for start<=n<start+count
+		t_size calc_count(bool val, t_size start, t_size count, t_size count_max = SIZE_MAX) const;//counts number of vals for start<=n<start+count
 
 		t_size find_first(bool val, t_size start, t_size max) const;
 		t_size find_next(bool val, t_size previous, t_size max) const;
@@ -35,7 +35,7 @@ namespace pfc {
 
 		bit_array_lambda( f_t f_ ) : f(f_) { }
 
-		bool get(t_size n) const {return f(n);}
+		bool get(t_size n) const final {return f(n);}
 	};
 
 	//! Bit array interface class, variable version (you can both set and retrieve values). \n
@@ -51,7 +51,7 @@ namespace pfc {
 	class bit_array_wrapper_permutation : public bit_array {
 	public:
 		bit_array_wrapper_permutation(const t_size * p_permutation, t_size p_size) : m_permutation(p_permutation), m_size(p_size) {}
-		bool get(t_size n) const {
+		bool get(t_size n) const final {
 			if (n < m_size) {
 				return m_permutation[n] != n;
 			} else {

@@ -6,23 +6,34 @@
 #include "titleformat.h"
 #include "library_manager.h"
 #include "genrand.h"
+#include <atomic>
+#include <optional>
 
 namespace {
 
+	struct elem_t {
+		fb2k::sortString_t m_text;
+		uint64_t m_numeric;
+	};
+	static elem_t fill_elem(const char* text, bool numeric) {
+		if (numeric) return { .m_numeric = pfc::atoui64_ex(text, SIZE_MAX) }; 
+		else return { .m_text = fb2k::makeSortString(text) };
+	}
 	struct custom_sort_data_multi {
 		static constexpr unsigned numLocal = 4;
 		void setup(size_t count) {
-			if (count > numLocal) texts2 = std::make_unique< fb2k::sortString_t[] >( count - numLocal );
+			if (count > numLocal) texts2 = std::make_unique< elem_t[] >( count - numLocal );
 		}
-		fb2k::sortString_t& operator[] (size_t which) {
+		elem_t& operator[] (size_t which) {
 			return which < numLocal ? texts1[which] : texts2[which - numLocal];
 		}
-		const fb2k::sortString_t& operator[] (size_t which) const {
+		const elem_t& operator[] (size_t which) const {
 			return which < numLocal ? texts1[which] : texts2[which - numLocal];
 		}
 
-		fb2k::sortString_t texts1[numLocal];
-		std::unique_ptr< fb2k::sortString_t[] > texts2;
+
+		elem_t texts1[numLocal];
+		std::unique_ptr< elem_t[] > texts2;
 		size_t index;
 	};
 	struct custom_sort_data {
@@ -286,7 +297,7 @@ double metadb_handle_list_helper::calc_total_duration_v2(metadb_handle_list_cref
 	pfc::array_t<double> sums; sums.resize(numThreads); sums.fill_null();
 
 	{
-		pfc::refcounter walk = 0, walkSums = 0;
+		std::atomic_size_t walk = 0, walkSums = 0;
 
 		auto worker = [&] {
 			double ret = 0;
@@ -362,10 +373,19 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 	for (size_t iSorter = 0; iSorter < nSorters; ++iSorter) {
 		auto& s = sorters[iSorter];
 		PFC_ASSERT(s.direction == -1 || s.direction == 1);
-		if (s.obj->requires_metadb_info_()) {
+		if (s.needMetadbInfo || (s.obj && s.obj->requires_metadb_info_())) {
 			need_info = true; break;
 		}
 	}
+	auto doFormat = [&](pfc::string_base& ret, size_t idx, metadb_v2_rec_t const& rec, titleformat_hook* pHook, sorter_t const & s) {
+		std::optional<titleformat_hook_impl_splitter> hookSplitter;
+		if (s.hook) pHook = &hookSplitter.emplace(pHook, s.hook);
+		if (s.formatter) {
+			s.formatter(ret, idx, rec, pHook);
+		} else {
+			p_list[idx]->formatTitle_v2_(rec, pHook, ret, s.obj, nullptr);
+		}
+	};
 	if (need_info) {
 		// FB2K_console_formatter() << "sorting with queryMultiParallelEx_<>";
 		struct qmpc_context {
@@ -380,24 +400,16 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 			auto& out = data[idx];
 			out.setup(nSorters);
 			out.index = order[idx];
-
-			auto h = p_list[idx];
-			
 			for (size_t iSorter = 0; iSorter < nSorters; ++iSorter) {
 				auto& s = sorters[iSorter];
-				if (s.hook) {
-					titleformat_hook_impl_splitter hookSplitter(&ctx.myHook, s.hook);
-					h->formatTitle_v2_(rec, &hookSplitter, ctx.temp, s.obj, nullptr);
-				} else {
-					h->formatTitle_v2_(rec, &ctx.myHook, ctx.temp, s.obj, nullptr);
-				}
-				out[iSorter] = fb2k::makeSortString(ctx.temp);
+				doFormat(ctx.temp, idx, rec, &ctx.myHook, s);
+				out[iSorter] = fill_elem(ctx.temp, s.numeric);
 			}
 		});
 	} else {
 		// FB2K_console_formatter() << "sorting with blank metadb info";
 		auto api = fb2k::cpuThreadPool::get();
-		pfc::counter walk = 0;
+		std::atomic_size_t walk = 0;
 		api->runMulti_([&] {
 			pfc::string8 temp;
 			const metadb_v2_rec_t rec = {};
@@ -413,14 +425,8 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 
 				for (size_t iSorter = 0; iSorter < nSorters; ++iSorter) {
 					auto& s = sorters[iSorter];
-					if (s.hook) {
-						titleformat_hook_impl_splitter hookSplitter(&myHook, s.hook);
-						p_list[idx]->formatTitle_v2_(rec, &hookSplitter, temp, s.obj, nullptr);
-					} else {
-						p_list[idx]->formatTitle_v2_(rec, &myHook, temp, s.obj, nullptr);
-					}
-					
-					out[iSorter] = fb2k::makeSortString(temp);
+					doFormat(temp, idx, rec, &myHook, s);
+					out[iSorter] = fill_elem(temp, s.numeric);
 				}
 			}
 			}, api->numRunsSanity((count + 1999) / 2000));
@@ -428,7 +434,7 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 	}
 #else
 	{
-		pfc::counter counter(0);
+		std::atomic_size_t counter = 0;
 
 		auto work = [&] {
 			tfhook_sort myHook;
@@ -444,6 +450,7 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 
 				for (size_t iSorter = 0; iSorter < nSorters; ++iSorter) {
 					auto& s = sorters[iSorter];
+					PFC_ASSERT(!s.formatter); // not supported
 					if (s.hook) {
 						titleformat_hook_impl_splitter hookSplitter(&myHook, s.hook);
 						p_list[index]->format_title(&hookSplitter, temp, s.obj, 0);
@@ -451,7 +458,7 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 						p_list[index]->format_title(&myHook, temp, s.obj, 0);
 					}
 					
-					out[iSorter] = fb2k::makeSortString(temp);
+					out[iSorter] = fill_elem(temp, s.numeric);
 				}
 			}
 		};
@@ -471,7 +478,12 @@ void metadb_handle_list_helper::sort_by_format_get_order_v3(metadb_handle_list_c
 	{
 		auto compare = [&](data_t const& elem1, data_t const& elem2) -> int {
 			for (size_t iSorter = 0; iSorter < nSorters; ++iSorter) {
-				int v = fb2k::sortStringCompare(elem1[iSorter], elem2[iSorter]);
+				int v;
+				if (sorters[iSorter].numeric) {
+					v = pfc::compare_t(elem1[iSorter].m_numeric, elem2[iSorter].m_numeric);
+				} else {
+					v = fb2k::sortStringCompare(elem1[iSorter].m_text, elem2[iSorter].m_text);
+				}
 				if (v) return v * sorters[iSorter].direction;
 			}
 			

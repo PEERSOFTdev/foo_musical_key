@@ -26,8 +26,19 @@
 #include "platform-objects.h"
 #include "synchro.h"
 
-#include "pfc-fb2k-hooks.h"
+namespace pfc { [[noreturn]] void crashImpl(); }
 
+#ifdef _WIN32
+extern "C" [[noreturn]] void pfc_crashHook();
+extern "C" [[noreturn]] void pfc_crashHook_default() {pfc::crashImpl();}
+#ifdef _M_ARM64EC 
+#pragma comment(linker, "/alternatename:#pfc_crashHook=#pfc_crashHook_default")
+#elif defined(_M_IX86)
+#pragma comment(linker, "/alternatename:_pfc_crashHook=_pfc_crashHook_default")
+#else
+#pragma comment(linker, "/alternatename:pfc_crashHook=pfc_crashHook_default")
+#endif
+#endif
 
 namespace pfc {
 	bool permutation_is_valid(t_size const * order, t_size count) {
@@ -158,6 +169,11 @@ namespace pfc {
         }
         return true;
     }
+    pfc::array_t<size_t> identity(size_t num) {
+        pfc::array_t<size_t> ret; ret.resize(num);
+        for (size_t walk = 0; walk < num; ++walk) ret[walk] = walk;
+        return ret;
+    }
 }
 
 void order_helper::g_swap(t_size * data,t_size ptr1,t_size ptr2)
@@ -205,7 +221,11 @@ void order_helper::g_reverse(t_size * order,t_size base,t_size count)
 }
 
 [[noreturn]] void pfc::crash() {
-	crashHook();
+#ifdef _WIN32
+    pfc_crashHook();
+#else
+    crashImpl();
+#endif
 }
 
 
@@ -231,17 +251,21 @@ namespace pfc {
     void appleDebugLog( const char * str );
 }
 
-void pfc::outputDebugLine(const char * msg) {
-	debugLineReceiver::dispatch( msg );
+void pfc::outputDebugLineBase(const char * msg) {
 #ifdef _WIN32
-	OutputDebugString(pfc::stringcvt::string_os_from_utf8(PFC_string_formatter() << msg << "\n") );
+    OutputDebugString(pfc::stringcvt::string_os_from_utf8(PFC_string_formatter() << msg << "\n") );
 #elif defined(__ANDROID__)
-	__android_log_write(ANDROID_LOG_INFO, "Debug", msg);
+    __android_log_write(ANDROID_LOG_INFO, "Debug", msg);
 #elif defined(__APPLE__)
     appleDebugLog( msg );
 #else
-	printf("%s\n", msg);
+    printf("%s\n", msg);
 #endif
+}
+
+void pfc::outputDebugLine(const char * msg) {
+	debugLineReceiver::dispatch( msg );
+    outputDebugLineBase(msg);
 }
 
 void pfc::debugBreak() {
@@ -257,15 +281,15 @@ void pfc::debugBreak() {
 #ifdef _WIN32
 void pfc::myassert_win32(const wchar_t * _Message, const wchar_t *_File, unsigned _Line) {
     if (IsDebuggerPresent()) debugBreak();
-	PFC_DEBUGLOG << "PFC_ASSERT failure: " << _Message;
-	PFC_DEBUGLOG << "PFC_ASSERT location: " << _File << " : " << _Line;
+    outputDebugLineBase(format("PFC_ASSERT failure ", _Message));
+    outputDebugLineBase(format("PFC_ASSERT location: ", _File, " : ", _Line));
 	_wassert(_Message,_File,_Line);
 }
 #else
 
 void pfc::myassert(const char * _Message, const char *_File, unsigned _Line)
 {
-	PFC_DEBUGLOG << "Assert failure: \"" << _Message << "\" in: " << _File << " line " << _Line;
+    outputDebugLineBase(format("Assert failure: \"", _Message, "\" in: ", _File, " line ", _Line));
     debugBreak();
 }
 #endif
@@ -369,7 +393,7 @@ namespace pfc {
 #ifdef __ANDROID__
             if ((ptr = memalign( alignBytes, s )) == NULL) throw std::bad_alloc();
 #else
-            if (posix_memalign( &ptr, alignBytes, s ) < 0) throw std::bad_alloc();
+            if (posix_memalign( &ptr, alignBytes, s ) != 0) throw std::bad_alloc();
 #endif
             if (m_ptr != NULL) {
                 memcpy( ptr, m_ptr, min_t<size_t>( m_size, s ) );
@@ -390,7 +414,7 @@ namespace pfc {
 #ifdef __ANDROID__
         if ((ptr = memalign( alignBytes, s )) == NULL) throw std::bad_alloc();
 #else
-        if (posix_memalign( &ptr, alignBytes, s ) < 0) throw std::bad_alloc();
+        if (posix_memalign( &ptr, alignBytes, s ) != 0) throw std::bad_alloc();
 #endif
 #endif
         return ptr;
@@ -409,82 +433,18 @@ namespace pfc {
 #include "once.h"
 
 namespace pfc {
-#if PFC_CUSTOM_ONCE_FLAG
-    static pfc::once_flag_lite g_onceGuardGuard;
-    static mutex * g_onceGuard;
-    
-    static mutex & onceGuard() {
-        call_once(g_onceGuardGuard, [] {
-            g_onceGuard = new mutex();
-        } );
-        return * g_onceGuard;
-    }
-    
-    void call_once( once_flag & flag, std::function<void () > work ) {
-        
-        if ( flag.done ) return;
-        
-        mutex & guard = onceGuard();
+    void call_once_slow( once_flag_lite & flag, std::function<void ()> work ) {
         for ( ;; ) {
-            std::shared_ptr<pfc::event> waitFor;
-            {
-                insync(guard);
-                if ( flag.done ) {
-                    PFC_ASSERT( ! flag.inProgress );
-                    return;
-                }
-                if ( flag.inProgress ) {
-                    if ( ! flag.waitFor ) flag.waitFor = std::make_shared< event > ();
-                    waitFor = flag.waitFor;
-                } else {
-                    flag.inProgress = true;
-                }
-            }
-            
-            if ( waitFor ) {
-                waitFor->wait_for( -1 );
-                continue;
-            }
-            
-            try {
-                work();
-            } catch(...) {
-                insync( guard );
-                PFC_ASSERT( ! flag.done );
-                PFC_ASSERT( flag.inProgress );
-                flag.inProgress = false;
-                if ( flag.waitFor ) {
-                    flag.waitFor->set_state( true );
-                    flag.waitFor.reset();
-                }
-                throw;
-            }
-            
-            // succeeded
-            insync( guard );
-            PFC_ASSERT( ! flag.done );
-            PFC_ASSERT( flag.inProgress );
-            flag.inProgress = false;
-            flag.done = true;
-            if ( flag.waitFor ) {
-                flag.waitFor->set_state( true );
-                flag.waitFor.reset();
-            }
-            return;
-        }
-    }
-#endif
-    void call_once( once_flag_lite & flag, std::function<void ()> work ) {
-        for ( ;; ) {
-            if ( flag.done ) return;
-            if (! threadSafeInt::exchangeHere(flag.guard, 1)) {
+            // acquire pairs with the release store below, so work()'s results are visible once done is seen
+            if ( flag.done.load(std::memory_order_acquire) ) return;
+            if (! flag.guard.exchange(true, std::memory_order_acquire)) {
                 try {
                     work();
                 } catch(...) {
-                    flag.guard = 0;
+                    flag.guard.store(false, std::memory_order_release);
                     throw;
                 }
-                flag.done = true;
+                flag.done.store(true, std::memory_order_release);
                 return;
             }
             yield();
@@ -503,7 +463,7 @@ namespace pfc {
 #endif
 
 #ifdef PFC_WINDOWS_DESKTOP_APP
-        winSetThreadDescription(GetCurrentThread(), pfc::stringcvt::string_wide_from_utf8( msg ) );;
+        winSetThreadDescription(GetCurrentThread(), pfc::stringcvt::string_wide_from_utf8( msg ) );
 #endif
 #ifdef PFC_SET_THREAD_DESCRIPTION_EXTERNAL
         if (g_setCurrentThreadDescription) g_setCurrentThreadDescription(msg);

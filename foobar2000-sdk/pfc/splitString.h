@@ -56,8 +56,8 @@ namespace pfc {
 	template<> class _splitStringSimple_check<char> {
 	public:
 		_splitStringSimple_check(char c) : m_char(c) {}
-		t_size operator()(const char* str, t_size len) const {
-			PFC_ASSERT(len > 0); (void)len;
+		t_size operator()(const char* str, [[maybe_unused]] t_size len) const {
+			PFC_ASSERT(len > 0);
 			if (*str == m_char) return 1;
 			else return 0;
 		}
@@ -132,13 +132,18 @@ namespace pfc {
 		}
 	}
 	template<typename t_out> void splitStringBySubstring(t_out& out, const char* str, const char* split) {
+        const auto splitLen = strlen(split);
+        if (splitLen == 0) {
+            out += string_part(str, strlen(str));
+            return;
+        }
 		for (;;) {
 			const char* next = strstr(str, split);
 			if (next == NULL) {
 				out += string_part(str, strlen(str)); break;
 			}
 			out += string_part(str, next - str);
-			str = next + strlen(split);
+			str = next + splitLen;
 		}
 	}
 }

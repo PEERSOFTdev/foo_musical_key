@@ -161,6 +161,11 @@ bool ui_element_instance_callback::is_dark_mode() {
 	return false;
 }
 
+bool ui_element_instance_callback::is_retro_mode() {
+	t_ui_color clr = 0;
+	return this->query_color(ui_color_retromode, clr) && clr != 0;
+}
+
 t_size ui_element_instance_callback::notify_(ui_element_instance * source, const GUID & what, t_size param1, const void * param2, t_size param2size) {
 	ui_element_instance_callback_v3::ptr v3;
 	if (!this->service_query_t(v3)) { PFC_ASSERT(!"Outdated UI Element host implementation"); return 0; }
@@ -272,4 +277,15 @@ ui_config_callback_impl::~ui_config_callback_impl() {
 	PFC_ASSERT(core_api::is_main_thread());
 	auto api = ui_config_manager::tryGet();
 	if (api.is_valid()) api->remove_callback(this);
+}
+
+
+bool fb2k::isThemeDark() {
+	auto api = ui_config_manager::tryGet();
+	return api && api->is_dark_mode();
+}
+bool fb2k::isThemeRetro() {
+	auto api = ui_config_manager::tryGet();
+	uint32_t val = 0;
+	return api && api->query_color(ui_color_retromode, val) && val != 0;
 }

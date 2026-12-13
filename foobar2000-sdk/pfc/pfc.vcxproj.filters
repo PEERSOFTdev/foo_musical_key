@@ -34,9 +34,6 @@
     <ClCompile Include="other.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="pfc-fb2k-hooks.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="printf.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -100,6 +97,9 @@
     <ClCompile Include="filetimetools.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="win32_op.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="alloc.h">
@@ -109,9 +109,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="audio_sample.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="autoref.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="avltree.h">
@@ -196,9 +193,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="pfc.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="pfc-fb2k-hooks.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="pocket_char_ops.h">
@@ -361,6 +355,15 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="event_std.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="iterators2.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="stop_token_lite.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="win32_op.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

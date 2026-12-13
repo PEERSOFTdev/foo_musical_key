@@ -7,16 +7,16 @@ namespace pfc {
     class CFObject {
     public:
         typedef CFObject<type_t> self_t;
-        type_t p = NULL;
+        type_t p = nullptr;
         
         ~CFObject() {
             if ( p ) CFRelease(p);
         }
         
         void Retain(type_t arg) {
+            if ( arg ) CFRetain(arg);
             if ( p ) CFRelease(p);
             p = arg;
-            if ( p ) CFRetain(p);
         }
         
         void Attach(type_t arg) {
@@ -25,9 +25,9 @@ namespace pfc {
         }
         
         void operator=( self_t const & arg ) {
+            if ( arg.p ) CFRetain(arg.p);
             if ( p ) CFRelease(p);
             p = arg.p;
-            if ( p ) CFRetain(p);
         }
         CFObject() {}
         CFObject( self_t const & arg ) {
@@ -56,4 +56,10 @@ namespace pfc {
             reset();
         }
     };
+
+    // Turn any CFTypeRef into our wrapper, transferring ownership
+    auto wrapCFObject(auto arg) {
+        CFObject<decltype(arg)> ret; ret.p = arg;
+        return ret;
+    }
 }
