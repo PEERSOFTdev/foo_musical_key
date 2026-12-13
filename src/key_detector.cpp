@@ -1,12 +1,12 @@
 #include "stdafx.h"
 #include "key_detector.h"
 #include <helpers/input_helpers.h>
-#include <keyfinder/keyfinder.h>
-#include <keyfinder/audiodata.h>
+#include "core/pcm_collector.h"
 
-// Shared helper: decode PCM from a track into a KeyFinder::AudioData and return
-// the detected key.  Returns KeyFinder::SILENCE if the track yields no data or on
-// any analysis error.  Pass status != nullptr to report secondary (per-sample) progress.
+// Shared helper: decode PCM from a track, collect it (core::PcmCollector) and
+// return the detected key. Returns KeyFinder::SILENCE if the track yields no
+// data; decode and libkeyfinder errors propagate as exceptions to the caller.
+// Pass status != nullptr to report secondary (per-sample) progress.
 static KeyFinder::key_t decode_and_analyse(
     metadb_handle_ptr        track,
     threaded_process_status* status,
@@ -19,47 +19,28 @@ static KeyFinder::key_t decode_and_analyse(
     input_helper decoder;
     decoder.open(nullptr, track, input_flag_simpledecode, abort);
 
-    KeyFinder::AudioData audio;
+    foo_musical_key::core::PcmCollector collector;
     audio_chunk_impl_temporary chunk;
-    bool initialized = false;
 
     unsigned int total_samples   = 0;
     unsigned int samples_decoded = 0;
 
     while (decoder.run(chunk, abort)) {
-        if (!initialized) {
-            audio.setChannels(chunk.get_channels());
-            audio.setFrameRate(chunk.get_srate());
-            initialized = true;
-            total_samples = static_cast<unsigned int>(
-                track_length * chunk.get_srate() * chunk.get_channels());
-        }
+        const t_uint32 frames   = static_cast<t_uint32>(chunk.get_sample_count());
+        const t_uint32 channels = static_cast<t_uint32>(chunk.get_channels());
+        const t_uint32 rate     = static_cast<t_uint32>(chunk.get_srate());
 
-        const audio_sample* data     = chunk.get_data();
-        const t_uint32      frames   = static_cast<t_uint32>(chunk.get_sample_count());
-        const t_uint32      channels = static_cast<t_uint32>(chunk.get_channels());
-        const unsigned int  new_samples = frames * channels;
+        if (collector.empty())
+            total_samples = static_cast<unsigned int>(track_length * rate * channels);
 
-        const unsigned int old_count = audio.getSampleCount();
-        audio.addToSampleCount(new_samples);
-        audio.resetIterators();
-        audio.advanceWriteIterator(old_count);
+        collector.add_interleaved(chunk.get_data(), frames, channels, rate);
 
-        for (unsigned int i = 0; i < new_samples; ++i) {
-            audio.setSampleAtWriteIterator(static_cast<double>(data[i]) * 32768.0);
-            audio.advanceWriteIterator();
-        }
-
-        samples_decoded += new_samples;
+        samples_decoded += frames * channels;
         if (status && total_samples > 0)
             status->set_progress_secondary(samples_decoded, total_samples);
     }
 
-    if (!initialized)
-        return KeyFinder::SILENCE;
-
-    KeyFinder::KeyFinder kf;
-    return kf.keyOfAudio(audio);
+    return collector.key();
 }
 
 KeyFinder::key_t detect_key(

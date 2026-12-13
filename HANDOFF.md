@@ -12,7 +12,8 @@ Last updated: 2026-12-13.
 - Component version 1.2.0 (`src/foo_musical_key.cpp`), released as `v1.2.0`.
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 28 doctest unit test cases (336 assertions) over `src/core/`, run by
+- 34 doctest unit test cases (381 assertions) over `src/core/`, including
+  whole-track libkeyfinder detection of generated audio, run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
 - CI is green: run 49159072557 (commit `5c8fdf7`) built, tested and packaged
   both architectures.
@@ -33,6 +34,14 @@ From WSL: `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File scripts/run-tests.p
   of copying the tables. Proof that they catch real errors: changing Eb major
   from "5B" to "6B" in `src/core/key_notations.h` failed two test cases
   ("6B == 5B" at key index 12; 23 distinct codes instead of 24).
+- The decoder's PCM path into libkeyfinder is `core::PcmCollector`
+  (`src/core/pcm_collector.h`); `key_detector.cpp` only decodes and feeds it.
+  Tests run real libkeyfinder on generated cadences (`tests/synth.h`: I–IV–V–I,
+  or i–iv–V–i in harmonic minor, triads plus bass with 6 harmonics, 2 × 4 chords
+  of 1.5 s at 44.1 kHz). All 8 keys tested come out right: C, G, Eb, B major and
+  A, F#, C, F minor; block size (whole, 4096, 777 frames) and mono/stereo do not
+  change the result. Proof that these tests depend on the samples: scaling them
+  by 0 failed exactly the three sample-dependent test cases.
 - `run-tests` fails on a warning in our sources. Proof: a planted C4244 in
   `src/midi_output.cpp` produced "1 in our sources" and exit code 1. Its
   warning classifier was checked against 18 edge cases (8.3 names, subst
@@ -139,8 +148,12 @@ asserts this, because the margin is within `/fp:fast` rounding.
   is generally believed to allow it for non-main-thread services. Needs a
   source or a test before parallel analysis is retried.
 - **6.2** Does a streaming (chunked) chromagram give the same key as
-  `keyOfAudio()` on the whole track? Needs the libkeyfinder end-to-end tests
-  as a baseline, then a comparison.
+  `keyOfAudio()` on the whole track? The baseline now exists (3.1: whole-track
+  keys of the generated cadences in `tests/test_pcm_collector.cpp`); the
+  streaming path must reproduce them. libkeyfinder offers
+  `progressiveChromagram()` / `finalChromagram()` / `keyOfChromagram()` for it.
+  Generated cadences are clean signals, so a check on real tracks is still
+  needed before trusting equivalence.
 - **6.3** How does a third-party component get listed on foobar2000.org?
   Not documented on the site; ask the maintainer or on Hydrogenaudio.
 - **6.4** Keep the SDK vendored in `foobar2000-sdk/`, or fetch a pinned
@@ -154,7 +167,7 @@ asserts this, because the margin is within `/fp:fast` rounding.
 
 ## 7. Next steps
 
-1. libkeyfinder end-to-end tests with generated chord progressions (6.2 baseline).
-2. foobar2000 SDK update to 2026-12-03 (3.7, 6.4, 6.5).
-3. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
-4. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.
+1. foobar2000 SDK update to 2026-12-03 (3.7, 6.4, 6.5). (The libkeyfinder
+   baseline tests that had to come first are done, see 3.1.)
+2. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
+3. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.

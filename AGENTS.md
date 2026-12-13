@@ -79,7 +79,8 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 | Notations | `src/core/key_notations.h` | Standard flats/sharps, Camelot, Open Key, Custom tables |
 | Custom codes | `src/core/custom_codes.h` | stored tab-separated form, key → tag text for every notation |
 | Index mappings | `src/core/key_mapping.h` | preferences grid slots, notation migration, key → tonic |
+| PCM collection | `src/core/pcm_collector.h` | decoded blocks → `KeyFinder::AudioData` → whole-track key |
 
-`src/core/` is header-only C++17 with no foobar2000 SDK dependency (only libkeyfinder's `constants.h`), so the unit tests in `tests/` compile it directly. Keep it that way: logic that can be tested without foobar2000 belongs there, and the SDK-facing files call it.
+`src/core/` is header-only C++17 with no foobar2000 SDK dependency (libkeyfinder only), so the unit tests in `tests/` compile it directly. Keep it that way: logic that can be tested without foobar2000 belongs there, and the SDK-facing files call it.
 
 SDK projects live under `foobar2000-sdk/` — referenced as `.vcxproj` dependencies, not modified.

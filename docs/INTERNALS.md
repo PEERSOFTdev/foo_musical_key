@@ -76,8 +76,10 @@ fastest reliable option. The earlier statement that decoding must stay on the
 
 Implementation notes:
 - audio is decoded through foobar2000, so any format foobar2000 can decode is eligible
-- the current implementation analyzes the full track in memory (one `KeyFinder::AudioData` for the track being analysed)
+- decoded blocks go to `core::PcmCollector` (`src/core/pcm_collector.h`), which the unit tests drive with generated audio
+- the current implementation analyzes the full track in memory (one `KeyFinder::AudioData` for the track being analysed, see `HANDOFF.md` 3.5)
 - samples are scaled to int16 range before passing to libkeyfinder
+- decode and libkeyfinder errors propagate as exceptions; the batch worker counts them as failed tracks
 - `KeyFinder::SILENCE` is returned when no tonal content is found
 
 ### 4. Manual (by-ear) detection dialog
@@ -147,6 +149,7 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/core/key_notations.h` | notation tables and conversion helpers |
 | `src/core/custom_codes.h` | custom-code storage format and key → text resolution |
 | `src/core/key_mapping.h` | grid-slot, notation-migration and key → tonic mappings |
+| `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key |
 | `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
 | `src/stdafx.*` | precompiled header setup |

@@ -254,6 +254,7 @@
     <ClInclude Include="src\core\key_mapping.h" />
     <ClInclude Include="src\core\key_notations.h" />
     <ClInclude Include="src\core\key_profile.h" />
+    <ClInclude Include="src\core\pcm_collector.h" />
     <ClInclude Include="src\manual_key_dialog.h" />
     <ClInclude Include="src\midi_output.h" />
     <ClInclude Include="src\preferences.h" />

@@ -16,8 +16,8 @@ Feedback and requests: the
 - Skip tracks that already have a key tag; optional automatic tag writing.
 - Notations: Standard (flats and sharps), Camelot, Open Key and fully custom
   codes.
-- Automated tests for the notation tables, custom codes and key matching, run
-  in CI for both architectures.
+- Automated tests for the notation tables, custom codes, key matching and
+  whole-track detection of generated audio, run in CI for both architectures.
 - Parallel analysis was tried in v1.2.0 and removed again: with whole tracks
   in memory it was limited by memory speed and did not pay off. It comes back
   after the memory work below (measurements in `HANDOFF.md` 3.4).
