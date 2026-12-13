@@ -48,6 +48,7 @@ Candidates to evaluate:
 - [ ] Add release notes templates and changelog discipline.
 - [ ] Add version stamping to the package name and release notes automatically.
 - [ ] Consider signing release artifacts if the distribution workflow needs it.
+- [ ] Update `actions/upload-artifact@v4` in `build.yml` and `release.yml` to a Node.js 24 major version. GitHub warns that it targets the deprecated Node.js 20 and forces it onto Node.js 24 (seen in CI run 49159072557).
 
 ## Longer-term ideas
 
