@@ -39,6 +39,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 
 - **GPG-signed commits required** — `.githooks/post-commit` auto-resets unsigned commits; `.githooks/pre-push` rejects unsigned commits
 - Hooks are activated via `core.hooksPath=.githooks` (already set)
+- `.gitattributes` owns line endings: LF in the repository, CRLF in the working tree, LF for `.githooks/*` and `*.sh` so the hooks run
 - Tags (`v*`) trigger the release workflow
 - Pre-commit code review required: Do a rubberduck review of currently uncommitted changes; pass the rubberduck output to code review; if the code review results in further required changes, perform them and repeat this step until no changes to do.
 
