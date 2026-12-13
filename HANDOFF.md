@@ -15,6 +15,7 @@ Last updated: 2026-12-13.
 - 34 doctest unit test cases (381 assertions) over `src/core/`, including
   whole-track libkeyfinder detection of generated audio, run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
+- Built against foobar2000 SDK 2026-12-03 in C++20, target 80 (3.7).
 - CI is green: run 49159072557 (commit `5c8fdf7`) built, tested and packaged
   both architectures.
 
@@ -96,19 +97,30 @@ With a single note, K-S correlation gives 0.6553 for the major profile and
 effectively arbitrary between the major key and its parallel minor. No test
 asserts this, because the margin is within `/fp:fast` rounding.
 
-### 3.7 foobar2000 SDK assessment
+### 3.7 foobar2000 SDK 2026-12-03
 
-- Bundled: SDK 2025-03-07 (`FOOBAR2000_SDK_VERSION 20250307`), target
-  version 80 (foobar2000 1.5/1.6 and newer).
-- Latest: 2026-12-03, after releases 2026-09-16 (large), 2026-09-17,
-  2026-10-01. Source: foobar2000.org/changelog-sdk, read 2026-12-13.
-- 2026-09-16 requires C++20 (we build C++17), VS 2022, defaults the target to
-  81 (foobar2000 2.0+; 80 still selectable), and removes APIs none of `src/`
-  uses (checked by search: filesystem_transacted, library_index,
-  packet_decoder_streamparse, int_specs_t, TEMPLATE_CONSTRUCTOR macros).
-- The changelog lists nothing about threading or parallel decoding, so the
-  update does not by itself help 3.4.
-- Not yet compiled against; the C++20 switch may raise new warnings.
+- Bundled since this update: SDK 2026-12-03 (`FOOBAR2000_SDK_VERSION
+  20261203`), from https://www.foobar2000.org/downloads/SDK-2026-12-03.7z,
+  SHA-256 76c028ca824ef3ffd8f1339ea98c9cceebfce7f47aa5416ae0cdee7277e26150.
+  It replaced SDK 2025-03-07 (SHA-256 ccda3c58...799a3e), which the repository
+  had held unmodified (`diff -r --strip-trailing-cr` against that archive found
+  only untracked build output).
+- The only local change: `FOOBAR2000_TARGET_VERSION 80` in
+  `foobar2000/SDK/foobar2000-versions.h`, because the new default 81 would
+  require foobar2000 2.0 (decision 6.5). Re-apply it after every SDK update.
+- The SDK requires C++20 since 2026-09-16; both our projects now build with
+  `stdcpp20`. Removed SDK APIs (filesystem_transacted, library_index,
+  packet_decoder_streamparse, pfc-fb2k-hooks, autoref) are not used by `src/`.
+  The pfc "Release FB2K" configuration that components need still exists and
+  is what our solution uses.
+- Result: both architectures build with 0 warnings in our sources and pass all
+  34 tests, at target 81 and at target 80. SDK warnings dropped from 11–12 to
+  none (the one remaining x64 warning under `-Rebuild` is MSBuild's clean step
+  finding a file locked by a parallel build, not code).
+- The changelog (foobar2000.org/changelog-sdk, read 2026-12-13) lists nothing
+  about threading or parallel decoding, so the update does not by itself help
+  3.4.
+- Not verified: loading the component in foobar2000 (1.6 and 2.x); see 4.
 
 ### 3.8 Ecosystem (read 2026-12-13)
 
@@ -126,15 +138,18 @@ asserts this, because the margin is within `/fp:fast` rounding.
 - The foobar2000-facing glue after the `src/core` refactor (`1a6724b`):
   preferences page with Custom notation, batch detection, manual dialog. Only
   the core logic is tested. A short manual check in foobar2000 is pending.
+  Since the SDK update (3.7) the check must also confirm that the component
+  loads in foobar2000 2.x, and ideally in 1.6 (target 80).
 - The end tone of `run-tests.ps1` (all automated runs used `-NoTone`).
 
 ## 5. Decisions
 
 - doctest as the test framework (light, one-line summary suits a screen reader).
 - Beads hold open work; `docs/TODO.md` is reduced to a public roadmap.
-- The SDK update comes after the libkeyfinder tests and before the streaming
-  chromagram work, keeping foobar2000 1.6 support (target 80) unless decided
-  otherwise (6.5).
+- The SDK was updated after the libkeyfinder tests and before the streaming
+  chromagram work (3.7).
+- The SDK stays in the repository (answers 6.4) and foobar2000 1.6 support
+  stays as long as the SDK allows it (answers 6.5); user decision, 2026-12-13.
 - bd runs without its own git hooks (`--skip-hooks`) because
   `core.hooksPath=.githooks` carries the signing checks, and without a Dolt
   remote: issues travel through `bd export -o .beads/issues.jsonl`, the only
@@ -156,9 +171,10 @@ asserts this, because the margin is within `/fp:fast` rounding.
   needed before trusting equivalence.
 - **6.3** How does a third-party component get listed on foobar2000.org?
   Not documented on the site; ask the maintainer or on Hydrogenaudio.
-- **6.4** Keep the SDK vendored in `foobar2000-sdk/`, or fetch a pinned
-  archive with a checksum in the build (as foo_rubato does)?
-- **6.5** Keep foobar2000 1.6 support (target 80) or require 2.0 (target 81)?
+- **6.4** *Closed:* keep the SDK in `foobar2000-sdk/` (not fetched at build
+  time). Decided 2026-12-13; see 5.
+- **6.5** *Closed:* keep foobar2000 1.5/1.6 support (target 80) as long as the
+  SDK allows it. Decided 2026-12-13; see 3.7 and 5.
 - **6.6** Can the foobar2000-facing code be tested automatically (for example
   a portable foobar2000 driven from the command line), or does it stay a
   manual check?
@@ -167,7 +183,6 @@ asserts this, because the margin is within `/fp:fast` rounding.
 
 ## 7. Next steps
 
-1. foobar2000 SDK update to 2026-12-03 (3.7, 6.4, 6.5). (The libkeyfinder
-   baseline tests that had to come first are done, see 3.1.)
+1. Manual check in foobar2000 of the refactored glue and the new SDK build (4).
 2. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
 3. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.

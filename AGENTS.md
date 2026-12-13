@@ -38,7 +38,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 - **No linter, formatter, or typecheck** — C++ MSVC project, none configured
 - **Version source of truth** — `DECLARE_COMPONENT_VERSION` in `src/foo_musical_key.cpp:5` (currently `1.2.0`)
 - **Default tag name** — `Initial Key` (constant `kDefaultTagName` in `src/preferences.h`)
-- **Native code** — C++17, Windows-only, Win32 dialogs, `midiOut*` API
+- **Native code** — C++20 (required by the foobar2000 SDK since 2026-09-16), Windows-only, Win32 dialogs, `midiOut*` API
 
 ## Git conventions
 
@@ -81,6 +81,6 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 | Index mappings | `src/core/key_mapping.h` | preferences grid slots, notation migration, key → tonic |
 | PCM collection | `src/core/pcm_collector.h` | decoded blocks → `KeyFinder::AudioData` → whole-track key |
 
-`src/core/` is header-only C++17 with no foobar2000 SDK dependency (libkeyfinder only), so the unit tests in `tests/` compile it directly. Keep it that way: logic that can be tested without foobar2000 belongs there, and the SDK-facing files call it.
+`src/core/` is header-only C++20 with no foobar2000 SDK dependency (libkeyfinder only), so the unit tests in `tests/` compile it directly. Keep it that way: logic that can be tested without foobar2000 belongs there, and the SDK-facing files call it.
 
-SDK projects live under `foobar2000-sdk/` — referenced as `.vcxproj` dependencies, not modified.
+SDK projects live under `foobar2000-sdk/` (SDK 2026-12-03, kept in the repository) — referenced as `.vcxproj` dependencies. The only local change is `FOOBAR2000_TARGET_VERSION 80` in `foobar2000-sdk/foobar2000/SDK/foobar2000-versions.h`, for foobar2000 1.5/1.6 support; re-apply it after any SDK update (see `HANDOFF.md` 3.7).

@@ -6,8 +6,11 @@
 // Windows
 
 // This SDK does NOT SUPPORT targets older than API 80 / foobar2000 v1.5
-// #define FOOBAR2000_TARGET_VERSION 80 // 1.5, 1.6
-#define FOOBAR2000_TARGET_VERSION 81 // 2.0
+// foo_musical_key: target 80 to keep foobar2000 1.5/1.6 support (the
+// SDK 2026-12-03 default is 81 = 2.0+). This is the only local change to
+// the bundled SDK; see HANDOFF.md 6.5.
+#define FOOBAR2000_TARGET_VERSION 80 // 1.5, 1.6
+// #define FOOBAR2000_TARGET_VERSION 81 // 2.0
 
 
 #ifdef _M_IX86
