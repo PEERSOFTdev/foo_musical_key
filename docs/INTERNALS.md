@@ -59,11 +59,11 @@ Per track it:
 3. converts the resulting `KeyFinder::key_t` into the configured notation string,
 4. pushes a forced hint into `metadb_hint_list_v3`.
 
-Analysis is strictly sequential. Audio decode must run on the `threaded_process`
-thread because foobar2000's I/O subsystem is not safe to call from raw
-`std::thread`s, and parallel analysis of in-memory tracks is memory-bandwidth
-bound rather than CPU bound (see `docs/TODO.md`), so a single decode-and-analyse
-pass per track is the fastest reliable option.
+Analysis is strictly sequential. Parallel analysis of whole in-memory tracks
+was measured to be memory-bandwidth bound rather than CPU bound
+(`HANDOFF.md` 3.4), so a single decode-and-analyse pass per track was the
+fastest reliable option. The earlier statement that decoding must stay on the
+`threaded_process` thread is unverified and kept open as `HANDOFF.md` 6.1.
 
 `on_done()` commits the hint list (DB write), then optionally calls `metadb_io_v2::update_info_async` to write tags to disk. The full job configuration (tag name, notation, auto-write flag) is snapshotted at `run()` time to avoid races with preference changes during a long job.
 

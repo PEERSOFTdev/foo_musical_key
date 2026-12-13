@@ -25,3 +25,10 @@ dist/
 *.aps
 
 *.log
+
+# Beads: only the JSONL export is tracked; the Dolt database and bd's own
+# config, metadata and README stay local (see "Beads and handoff" in AGENTS.md).
+.beads/*
+!.beads/issues.jsonl
+# bd's runtime lock, created next to .beads/ rather than inside it
+/.beads.gate.lock

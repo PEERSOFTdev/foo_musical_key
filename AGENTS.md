@@ -48,6 +48,16 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 - Tags (`v*`) trigger the release workflow
 - Pre-commit code review required: Do a rubberduck review of currently uncommitted changes; pass the rubberduck output to code review; if the code review results in further required changes, perform them and repeat this step until no changes to do.
 
+## Beads and handoff
+
+- Open work is tracked with beads (`bd`, issue prefix `fmk`); evidence and open questions are in `HANDOFF.md`, the public roadmap in `docs/TODO.md`.
+- Issues reach Git **only** through the JSONL export: run `bd export -o .beads/issues.jsonl` before every commit and commit that file. The Dolt database (`.beads/embeddeddolt/`) is ignored and never pushed — do not configure a Dolt remote or `sync.remote` (`bd init` sets one to `origin` by default; it was removed).
+- Do not use `bd remember`; the export leaves it out.
+- Git tracks only `.beads/issues.jsonl`; the root `.gitignore` ignores the rest of `.beads/` (database, `config.yaml`, `metadata.json`, bd's README). Those stay local.
+- bd makes Git commits on its own (`bd init`, `bd config set`/`unset`). Check `git log` after such commands and fold or drop those commits before pushing; avoid changing bd config casually.
+- bd was initialised with `--skip-hooks --skip-agents`: the Git hooks stay in `.githooks` (signing checks), and this file is maintained by hand.
+- Fresh clone: `bd init --prefix fmk --non-interactive --role maintainer --skip-hooks --skip-agents`, then `bd import .beads/issues.jsonl` (verified: restores all issues with dependencies). Afterwards drop the commit `bd init` made, revert the block it appends to the root `.gitignore`, and remove the Dolt remote it configures (`bd dolt remote remove origin`, `bd config unset sync.remote`).
+
 ## CI
 
 - `.github/workflows/build.yml` — builds and tests both archs via `scripts/run-tests.ps1`, packages, uploads artifacts

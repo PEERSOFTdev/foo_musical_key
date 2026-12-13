@@ -11,6 +11,10 @@
 .githooks/* text eol=lf
 *.sh text eol=lf
 
+# bd writes its export with LF and the fresh-clone restore was verified with
+# LF; keep a checkout identical to what `bd export` produces.
+.beads/issues.jsonl text eol=lf
+
 # Binaries shipped with the foobar2000 SDK must never be converted.
 *.dll binary
 *.lib binary

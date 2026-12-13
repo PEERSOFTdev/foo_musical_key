@@ -96,7 +96,7 @@ If the write-to-file command is used, the file's tags are modified on disk. Back
 
 - [Build documentation](docs/BUILD.md)
 - [Project internals](docs/INTERNALS.md)
-- [Planned future work](docs/TODO.md)
+- [Roadmap](docs/TODO.md)
 
 ## Packaging and CI
 

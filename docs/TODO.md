@@ -1,57 +1,67 @@
-# TODO
+# Roadmap
 
-This is the project backlog for `foo_musical_key`.
+Where `foo_musical_key` is heading. This page is the public overview; the
+individual work items, their priorities and their order are tracked as beads
+in `.beads/issues.jsonl` (`bd list`, `bd ready`), and the evidence behind them
+is in [`HANDOFF.md`](../HANDOFF.md).
 
-## Near term
+Feedback and requests: the
+[foo_musical_key thread on Hydrogenaudio](https://hydrogenaudio.org/index.php?topic=129518.0).
 
-- [x] Add a post-run summary dialog with counts for detected, skipped, and failed tracks.
-- [x] Distinguish decode failures from "no usable key detected".
-- [x] Manual key detection via MIDI piano keyboard dialog.
-- [x] Skip tracks that already have a key tag.
-- [x] Auto-write tag to file after detection.
-- [x] Standard (sharps) notation preset.
-- [x] Custom key codes (user-defined strings for all 24 keys + silence).
-- [x] ~~Parallel analysis with configurable thread count~~ — **reverted** (removed). Audio decode must run on fb2k's `threaded_process` thread (I/O is not safe from raw `std::thread`s), and parallel analysis of in-memory tracks is memory-bandwidth bound rather than CPU bound. A standalone harness showed near-linear scaling for small footprints (8×180s mono) but regression at realistic footprints (8×300s stereo: 2 threads ×2.10, 4 ×1.28, 8 ×1.14 vs sequential). Sequential decode+analyse is the fastest reliable option.
-- [ ] Expose a confidence threshold or "do not write uncertain results" option.
-- [ ] Add tests or fixture-based validation for notation mapping and tag write behavior. Notation tables (checked against the circle of fifths), custom-code storage and resolution, K-S matching and the index mappings are covered (`tests/`, 28 test cases). Next: libkeyfinder end-to-end with generated audio. Tag writing needs a running foobar2000 and is not covered yet.
-- [ ] Improve README with screenshots once the UI stabilizes.
+## Done
 
-## Analysis improvements
+- Batch detection with a summary of detected, skipped and failed tracks;
+  decode failures told apart from "no usable key".
+- Manual (by-ear) detection with a MIDI piano keyboard dialog.
+- Skip tracks that already have a key tag; optional automatic tag writing.
+- Notations: Standard (flats and sharps), Camelot, Open Key and fully custom
+  codes.
+- Automated tests for the notation tables, custom codes and key matching, run
+  in CI for both architectures.
+- Parallel analysis was tried in v1.2.0 and removed again: with whole tracks
+  in memory it was limited by memory speed and did not pay off. It comes back
+  after the memory work below (measurements in `HANDOFF.md` 3.4).
 
-- [ ] Add progressive / streaming chromagram analysis to avoid holding full tracks in memory.
-- [ ] Support analyzing only the first or last N seconds of a track.
-- [ ] Add separate **initial key** and **final key** outputs.
-- [ ] Detect key changes across segments and export a change map.
-- [ ] Investigate custom major/minor tone profiles instead of libkeyfinder defaults only.
+## Next
+
+- **Much lower memory use**: analyse tracks in chunks (a streaming
+  chromagram) instead of holding the whole decoded track in memory.
+- **Parallel analysis**, once each track needs little memory.
+- **Listing on foobar2000.org**, so the component can update from inside
+  foobar2000.
+- **Current foobar2000 SDK** (2026-12-03).
+- A confidence threshold, so uncertain results need not be written.
+
+## Analysis ideas
+
+- Analyse only the first or last N seconds of a track.
+- Separate **initial key** and **final key**; detect key changes across a
+  track and export a change map; compare the whole-track key with a majority
+  vote of segment keys.
+- Custom major/minor tone profiles instead of libkeyfinder's defaults only.
+- Surface more musical metadata where it can be derived reliably.
 
 ## Alternative detection engines
 
-Future versions may offer alternative key detection engines selectable from Preferences.
-
-Candidates to evaluate:
+Future versions may offer other key detection engines, selectable in
+Preferences. Candidates to evaluate:
 
 | Engine | Notes |
 |--------|-------|
-| [Essentia](https://essentia.upf.edu/) | Broad audio analysis library; includes a key extractor with configurable profiles; AGPLv3 for open-source use (commercial license available) |
-| [Queen Mary Vamp plugins](https://vamp-plugins.org/plugin-doc/qm-vamp-plugins.html) | Key detector plugin; excellent accuracy benchmarks; see also Hydrogenaudio [msg1083309](https://hydrogenaudio.org/index.php/topic,129518.msg1083309.html#msg1083309) |
-| [Mixxx analyzer](https://github.com/mixxxdj/mixxx/blob/main/src/analyzer/analyzerkey.cpp) | Mixxx's own key detection wrapper over libkeyfinder; same dependency we already have |
+| [Essentia](https://essentia.upf.edu/) | Broad audio analysis library; key extractor with configurable profiles; AGPLv3 for open-source use (commercial licence available) |
+| [Queen Mary Vamp plugins](https://vamp-plugins.org/plugin-doc/qm-vamp-plugins.html) | Key detector plugin with strong accuracy benchmarks; see also Hydrogenaudio [msg1083309](https://hydrogenaudio.org/index.php/topic,129518.msg1083309.html#msg1083309) |
+| [Mixxx analyzer](https://github.com/mixxxdj/mixxx/blob/main/src/analyzer/analyzerkey.cpp) | Mixxx's own key detection wrapper over libkeyfinder, the library we already use |
 
-## foobar2000 integration
+## foobar2000 integration ideas
 
-- [ ] Add Masstagger integration.
-- [ ] Add titleformat or display-field helpers for easier playlist columns.
-- [ ] Consider a result-copy action for clipboard export.
-- [ ] Consider replayable batch presets or saved analysis modes.
+- Masstagger integration.
+- Titleformat or display-field helpers for playlist columns.
+- Copy results to the clipboard.
+- Saved batch presets or analysis modes.
+- An optional DJ-oriented interface beyond tag writing.
 
 ## Packaging and release
 
-- [ ] Add release notes templates and changelog discipline.
-- [ ] Add version stamping to the package name and release notes automatically.
-- [ ] Consider signing release artifacts if the distribution workflow needs it.
-- [ ] Update `actions/upload-artifact@v4` in `build.yml` and `release.yml` to a Node.js 24 major version. GitHub warns that it targets the deprecated Node.js 20 and forces it onto Node.js 24 (seen in CI run 49159072557).
-
-## Longer-term ideas
-
-- [ ] Compare whole-track key vs majority-vote segment key.
-- [ ] Surface more musical metadata if it can be derived reliably.
-- [ ] Explore optional UI for DJ-oriented workflows beyond tag writing.
+- A one-command release with changelog, release notes template and version
+  stamping.
+- Signed release artifacts, if distribution needs them.
