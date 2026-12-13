@@ -18,7 +18,8 @@ Last updated: 2026-12-13.
 - Built against foobar2000 SDK 2026-12-03 in C++20, target 80 (3.7).
 - Loads and keeps its settings in foobar2000 2.26.3 (x64, x86) and 1.6.20
   (x86), checked in throwaway installs (3.9, 3.10). v1.2.0 crashed 1.6;
-  fixed, with v1.2.0 settings imported on 2.x (3.10). Not released yet.
+  fixed, with v1.2.0 settings imported on 2.x (3.10). "Detect key" works
+  inside foobar2000 on all three (3.11). Not released yet.
 - CI is green: run 49159072557 (commit `5c8fdf7`) built, tested and packaged
   both architectures.
 
@@ -226,12 +227,42 @@ report written during a run fails it and is quoted.
   that the check works: with the guard disabled, the x64 smoke run failed
   with "foobar2000 exited by itself".
 
+### 3.11 "Detect key" works inside foobar2000 2.26.3 and 1.6.20
+
+- `scripts/fb2k-detect-test.ps1` writes four 12-second WAV files with the
+  unit tests' cadence signal (C major, A minor, Eb major, F# minor; C# in
+  the script, kept in step with `tests/synth.h` by hand) and starts each
+  throwaway foobar2000 with `FMK_SELFTEST_DETECT_DIR`. The self-test loads
+  the files into foobar2000's database, runs the context menu command
+  "Detect key" by its GUID (`menu_helpers::run_command_context`), polls on
+  the main thread until every file has the tag (watchdog 120 s) and reports
+  the tag values.
+- Result (default settings: tag "Initial Key", Standard (flats), no file
+  writing): all four files tagged C, Am, Eb, Gbm on 2.26.3 x64, 2.26.3 x86
+  and 1.6.20 x86; no foobar2000 left running.
+- Mutation: with the detection thread forced to Camelot, the test failed
+  and listed 8B, 8A, 5B, 11A (which are also the correct Camelot codes).
+- The wait ends as soon as the batch has finished
+  (`key_detection_thread::finished_batches()`, counted when `on_done`
+  returns), so a file without a key does not cost the 120 s watchdog: a
+  one-off check with a silent WAV next to C major ended after about 1 s with
+  `detect_complete=0`, "C" for the cadence and no tag for the silence (the
+  component's summary window then closes with foobar2000). If the command
+  cannot be run at all, the report says so at once: with a wrong GUID the
+  test failed after 2 s with "context menu command "Detect key" could not be
+  run". The script's own timeout (240 s) stays well above the watchdog.
+- Learned: the detection thread writes its result only for tracks whose
+  info foobar2000 has loaded (`get_info` succeeds). Tracks in a playlist
+  always have it; the self-test loads it first with
+  `metadb_io_v2::load_info_async`.
+
 ## 4. Not verified
 
 - The foobar2000-facing glue after the `src/core` refactor (`1a6724b`):
-  preferences page with Custom notation, batch detection, manual dialog.
-  Tested are the core logic, loading (3.9) and settings storage (3.10); a
-  detection run inside foobar2000 and the dialogs are not.
+  preferences page with Custom notation and the manual dialog. Tested are
+  the core logic, loading (3.9), settings storage (3.10) and batch
+  detection through the context menu command (3.11); the dialogs and
+  automatic tag writing to files are not.
 - Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
   self-test to seed settings); the stand-in build in 3.10 stores them the
   same way.
@@ -272,17 +303,16 @@ report written during a run fails it and is quoted.
   SDK allows it. Decided 2026-12-13; see 3.7 and 5.
 - **6.6** Can the foobar2000-facing code be tested automatically (for example
   a portable foobar2000 driven from the command line), or does it stay a
-  manual check? *Partly answered:* loading (3.9) and settings storage and
-  migration (3.10) are tested automatically through the `FMK_SELFTEST_*`
-  self-test. Next: run the "Detect" command by GUID on generated audio and
-  report the resulting tags. The dialogs stay a manual check.
+  manual check? *Answered:* loading (3.9), settings storage and migration
+  (3.10) and batch detection through the context menu (3.11) are tested
+  automatically in throwaway installs through the `FMK_SELFTEST_*`
+  self-test. The dialogs stay a manual check.
 - **6.7** Should the manual dialog wait for a second note before suggesting a
   key (see 3.6)?
 
 ## 7. Next steps
 
-1. Extend the self-test (3.10) to run detection inside the throwaway
-   foobar2000 (6.6), then a short manual check of the dialogs (4). The 1.6
-   crash fix (3.10) is worth a bug-fix release soon.
+1. A short manual check of the dialogs (4), then a bug-fix release v1.2.1
+   with the 1.6 crash fix (3.10).
 2. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
 3. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.

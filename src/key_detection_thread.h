@@ -14,6 +14,11 @@ public:
     void run(threaded_process_status& status, abort_callback& abort) override;
     void on_done(HWND wnd, bool was_aborted) override;
 
+    // How many batches have finished (on_done returned) since foobar2000
+    // started. Main thread only. Lets the self-test (src/self_test.cpp) stop
+    // waiting as soon as a batch is over, even when some track got no key.
+    static unsigned finished_batches();
+
 private:
     const metadb_handle_list      m_tracks;
 

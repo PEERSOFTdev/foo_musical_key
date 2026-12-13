@@ -125,6 +125,15 @@ pwsh -NoProfile -File .\scripts\fb2k-settings-test.ps1 -Target x64 -SeedDll ..\f
 
 Uses the same throwaway installs and precautions as the load check, and the component's self-test (`src/self_test.cpp`), which does nothing unless the `FMK_SELFTEST_*` environment variables are set. A first run with `-SeedDll` (default: the current build) stores fixed non-default settings and quits foobar2000 normally; a second run with `-CheckDll` (default: the current build) on the same profile must report exactly those values. The second form checks that settings stored the v1.2.0 way (`cfg_var_modern`) are imported by the current build; the seed DLL there is a stand-in built before the switch to `cfg_var_legacy` (see `HANDOFF.md` 3.10). Pass several targets to `-Target` with `pwsh -Command`, because `-File` hands `x64,x86` over as one string.
 
+## Checking detection inside foobar2000
+
+```powershell
+pwsh -NoProfile -File .\scripts\fb2k-detect-test.ps1                    # all targets
+pwsh -NoProfile -File .\scripts\fb2k-detect-test.ps1 -Target x86-1.6    # one target
+```
+
+Writes four 12-second WAV files with known keys (C major, A minor, Eb major, F# minor) into `..\fb2k-test\musical-key\detect-audio`, then, with the same throwaway installs and precautions as above, has the component's self-test run the context menu command "Detect key" on them by its GUID. With the default settings each file must get the key in Standard (flats) notation in foobar2000's database: C, Am, Eb, Gbm. The files themselves are not written.
+
 ## Packaging for foobar2000
 
 After both architectures are built:

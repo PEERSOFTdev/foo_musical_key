@@ -106,7 +106,14 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
 // ---------------------------------------------------------------------------
 // on_done() — commit hints, show summary, auto-write
 // ---------------------------------------------------------------------------
+static unsigned g_finished_batches = 0;
+
+unsigned key_detection_thread::finished_batches() { return g_finished_batches; }
+
 void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
+    // Counted on every way out of on_done, after the hints are committed.
+    struct count_on_exit { ~count_on_exit() { ++g_finished_batches; } } counter;
+
     // Summary popup
     if (!was_aborted && (m_silence_count > 0 || m_error_count > 0 || m_skipped_count > 0)) {
         pfc::string8 msg;
