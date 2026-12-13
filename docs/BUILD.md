@@ -103,6 +103,17 @@ The script prints its progress one line at a time and ends with a high tone on s
 
 An incremental build only reports warnings from the files it recompiles, so use `-Rebuild` before declaring a change warning-free.
 
+## Checking that the component loads in foobar2000
+
+```powershell
+pwsh -NoProfile -File .\scripts\fb2k-smoke.ps1             # x64 and x86
+pwsh -NoProfile -File .\scripts\fb2k-smoke.ps1 -Arch x64   # one architecture
+```
+
+This never touches a real foobar2000. It uses throwaway portable foobar2000 2.26.3 installs in `..\fb2k-test\musical-key\<arch>`, created on first use by unpacking (not running) the pinned, hash- and signature-checked installers in `..\fb2k-test\installers`, and restores the profile from `..\fb2k-test\<arch>-profile-baseline` before each run. These installers and baselines come from the sibling project foo_codepage_fixer (`scripts/setup-test-fb2k.ps1`, `scripts/fb2k-save-baseline.ps1`), which must have been set up once.
+
+The script refuses to start while any foobar2000 is running, including a real one, so that neither the test launch nor `/exit` can reach it; close foobar2000 first. foobar2000 starts **minimised** for a few seconds per architecture, and a screen reader may announce it, so announce each run beforehand. The script passes when Windows lists `foo_musical_key.dll` among the process's modules and foobar2000 then exits cleanly on `foobar2000.exe /exit`; on failure it kills only the test process it started. It ends with a tone like `run-tests.ps1`.
+
 ## Packaging for foobar2000
 
 After both architectures are built:

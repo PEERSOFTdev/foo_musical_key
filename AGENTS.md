@@ -48,6 +48,12 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 - Tags (`v*`) trigger the release workflow
 - Pre-commit code review required: Do a rubberduck review of currently uncommitted changes; pass the rubberduck output to code review; if the code review results in further required changes, perform them and repeat this step until no changes to do.
 
+## Testing in foobar2000
+
+- Never install into, start or reconfigure the user's real foobar2000; they rely on a screen reader.
+- `scripts/fb2k-smoke.ps1` checks that the component loads in throwaway portable foobar2000 2.26.3 installs (x64, x86) under `..\fb2k-test\musical-key\` (see `docs/BUILD.md`). It starts foobar2000 minimised: **tell the user before every run**, because the screen reader may announce the windows. Claude Code's auto mode may block the launch; then the user approves it or runs it. The script refuses to run while any foobar2000 is open (the user's real player included), so ask the user to close theirs first.
+- Do not use the installs in `..\fb2k-test\x64` and `..\fb2k-test\x86`: they belong to the foo_codepage_fixer project's tests.
+
 ## Beads and handoff
 
 - Open work is tracked with beads (`bd`, issue prefix `fmk`); evidence and open questions are in `HANDOFF.md`, the public roadmap in `docs/TODO.md`.

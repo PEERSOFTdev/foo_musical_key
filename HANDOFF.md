@@ -133,13 +133,35 @@ asserts this, because the margin is within `/fp:fast` rounding.
   libkeyfinder is GPL-3.0, so foo_musical_key must stay GPL-3.0.
 - foobar2000.org documents no listing procedure for third-party components.
 
+### 3.9 The component loads in foobar2000 2.26.3 (x64 and x86)
+
+`scripts/fb2k-smoke.ps1` (2026-12-13, build of `648598d`: SDK 2026-12-03,
+target 80) started throwaway portable foobar2000 2.26.3 installs minimised,
+saw `foo_musical_key.dll` among each process's modules, and both exited
+cleanly on `foobar2000.exe /exit` ("PASSED ... (x64, x86)"); no foobar2000
+was left running.
+
+- The installs live in `..\fb2k-test\musical-key\<arch>`, unpacked (never
+  run) from the pinned, hash- and signature-checked installers in
+  `..\fb2k-test\installers` that foo_codepage_fixer's
+  `scripts/setup-test-fb2k.ps1` downloads; they are separate from that
+  project's installs in `..\fb2k-test\<arch>`. Each run restores the profile
+  from `..\fb2k-test\<arch>-profile-baseline` (first-run setup done), so no
+  first-run dialog appears. The UPnP output component is removed because it
+  makes Windows Firewall prompt.
+- foo_codepage_fixer goes further with an in-process self-test
+  (`src/self_test.cpp`, `CPFIX_SELFTEST_*` variables): the component writes a
+  report and closes foobar2000, and can run its context-menu command by GUID
+  on test files. That is the model for 6.6.
+
 ## 4. Not verified
 
 - The foobar2000-facing glue after the `src/core` refactor (`1a6724b`):
   preferences page with Custom notation, batch detection, manual dialog. Only
-  the core logic is tested. A short manual check in foobar2000 is pending.
-  Since the SDK update (3.7) the check must also confirm that the component
-  loads in foobar2000 2.x, and ideally in 1.6 (target 80).
+  the core logic and loading (3.9) are tested; a detection run inside
+  foobar2000 is not.
+- Loading in foobar2000 1.6 (target 80 should allow it; no 1.6 test install
+  exists).
 - The end tone of `run-tests.ps1` (all automated runs used `-NoTone`).
 
 ## 5. Decisions
@@ -177,12 +199,16 @@ asserts this, because the margin is within `/fp:fast` rounding.
   SDK allows it. Decided 2026-12-13; see 3.7 and 5.
 - **6.6** Can the foobar2000-facing code be tested automatically (for example
   a portable foobar2000 driven from the command line), or does it stay a
-  manual check?
+  manual check? *Partly answered:* loading is tested automatically (3.9).
+  For detection, the plan is an `FMK_SELFTEST_*` self-test modelled on
+  foo_codepage_fixer's (3.9): run the "Detect" command by GUID on generated
+  audio and report the resulting tags. The dialogs stay a manual check.
 - **6.7** Should the manual dialog wait for a second note before suggesting a
   key (see 3.6)?
 
 ## 7. Next steps
 
-1. Manual check in foobar2000 of the refactored glue and the new SDK build (4).
+1. In-process self-test that runs detection inside the throwaway foobar2000
+   (6.6), then a short manual check of the dialogs (4).
 2. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
 3. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.
