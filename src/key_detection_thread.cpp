@@ -3,7 +3,9 @@
 #include "key_detector.h"
 #include "file_info_filter_key.h"
 #include "preferences.h"
-#include "key_notations.h"
+#include "core/key_notations.h"
+#include "core/custom_codes.h"
+#include <string>
 #include <vector>
 #include <algorithm>
 
@@ -26,30 +28,6 @@ void key_detection_thread::start(HWND parent) {
 }
 
 // ---------------------------------------------------------------------------
-// Resolve custom codes for the current cfg, producing a raw-ptr array.
-// ---------------------------------------------------------------------------
-struct CustomCodeCache {
-    pfc::string8        storage[25];
-    const char*         ptrs[25];
-
-    explicit CustomCodeCache(KeyNotation notation) {
-        if (notation == KeyNotation::Custom) {
-            foo_musical_key::get_custom_codes(storage);
-            for (int i = 0; i < 25; ++i) ptrs[i] = storage[i].get_ptr();
-        } else {
-            for (int i = 0; i < 25; ++i) ptrs[i] = nullptr;
-        }
-    }
-};
-
-static const char* resolve_key_str(KeyFinder::key_t key, KeyNotation notation,
-                                   const CustomCodeCache& cache) {
-    if (notation == KeyNotation::Custom)
-        return key_to_string(key, notation, cache.ptrs);
-    return key_to_string(key, notation);
-}
-
-// ---------------------------------------------------------------------------
 // run() — sequential analysis
 // ---------------------------------------------------------------------------
 void key_detection_thread::run(threaded_process_status& status, abort_callback& abort) {
@@ -62,7 +40,11 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
     if (m_tag_name_snapshot.is_empty()) m_tag_name_snapshot = foo_musical_key::kDefaultTagName;
     m_auto_write_snapshot = (foo_musical_key::cfg_auto_write.get() != 0);
 
-    CustomCodeCache cache(notation);
+    // Read once per batch, so every track uses the same codes even if the
+    // preferences change while the batch runs.
+    const foo_musical_key::core::CustomCodes custom_codes =
+        (notation == KeyNotation::Custom) ? foo_musical_key::get_custom_codes()
+                                          : foo_musical_key::core::CustomCodes{};
     m_hint_list = metadb_hint_list_v3::create();
 
     pfc::string8 tag_name = m_tag_name_snapshot;
@@ -108,13 +90,14 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
         status.set_progress(i + 1, total);
         if (key == KeyFinder::SILENCE) { ++m_silence_count; continue; }
 
-        const char* key_str = resolve_key_str(key, notation, cache);
-        m_key_strings.set_item(i, key_str);
+        const std::string key_str =
+            foo_musical_key::core::resolve_key_string(key, notation, custom_codes);
+        m_key_strings.set_item(i, key_str.c_str());
         ++m_detected;
 
         file_info_impl info;
         if (track->get_info(info)) {
-            info.meta_set(tag_name, key_str);
+            info.meta_set(tag_name, key_str.c_str());
             m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
         }
     }

@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "manual_key_dialog.h"
-#include "key_profile.h"
-#include "key_notations.h"
+#include "core/key_profile.h"
+#include "core/key_notations.h"
+#include "core/custom_codes.h"
+#include "core/key_mapping.h"
 #include "midi_output.h"
 #include "preferences.h"
 #include "resource.h"
@@ -54,19 +56,14 @@ struct DlgState {
 // Helpers
 // ---------------------------------------------------------------------------
 
-// Resolves the key to a string using the dialog's local notation.
-// For Custom notation, loads cfg_custom_codes into out_storage (caller keeps it alive).
-static const char* key_to_string_local(KeyFinder::key_t key, int notation_local,
-                                        pfc::string8& out_storage) {
-    const auto notation = static_cast<KeyNotation>(notation_local);
-    if (notation != KeyNotation::Custom)
-        return key_to_string(key, notation);
-    pfc::string8 codes[25];
-    foo_musical_key::get_custom_codes(codes);
-    const char* ptrs[25];
-    for (int i = 0; i < 25; ++i) ptrs[i] = codes[i].get_ptr();
-    out_storage = key_to_string(key, notation, ptrs);
-    return out_storage.get_ptr();
+// Resolves the key to text in the given notation index. Custom codes are read
+// from the preferences only when Custom is selected.
+static std::string key_text(KeyFinder::key_t key, int notation_index) {
+    const auto notation = static_cast<KeyNotation>(notation_index);
+    const foo_musical_key::core::CustomCodes codes =
+        (notation == KeyNotation::Custom) ? foo_musical_key::get_custom_codes()
+                                          : foo_musical_key::core::CustomCodes{};
+    return foo_musical_key::core::resolve_key_string(key, notation, codes);
 }
 
 // Returns the display name of the current local notation (for the key display label).
@@ -84,7 +81,6 @@ static void update_display(HWND hDlg, DlgState* s) {
         key = best_key_from_histogram(s->histogram);
 
     // Build display: "[NotationName] KeyName"
-    pfc::string8 label_storage;
     pfc::string8 display;
     display += "[";
     display += notation_name(s->notation_local);
@@ -92,8 +88,8 @@ static void update_display(HWND hDlg, DlgState* s) {
     if (key == KeyFinder::SILENCE) {
         display += "(none)";
     } else {
-        const char* ks = key_to_string_local(key, s->notation_local, label_storage);
-        display += (ks && *ks) ? ks : "(none)";
+        const std::string ks = key_text(key, s->notation_local);
+        display += ks.empty() ? "(none)" : ks.c_str();
     }
 
     pfc::stringcvt::string_wide_from_utf8 label_w(display);
@@ -125,10 +121,10 @@ static void update_display(HWND hDlg, DlgState* s) {
 // Played in octave 4 and doubled in octave 5 for audibility over loud music.
 static void play_triad(DlgState* s, int key_t) {
     s->midi.AllNotesOff();
-    const int pitch_class = (key_t / 2 + 9) % 12;  // A=9 is key_t 0
+    const int pitch_class = foo_musical_key::core::key_tonic_pitch_class(key_t);
     const int root4 = 60 + pitch_class;              // octave 4
     const int root5 = 72 + pitch_class;              // octave 5 (doubling)
-    const bool minor = (key_t % 2) == 1;
+    const bool minor = foo_musical_key::core::key_is_minor(key_t);
     const int third = minor ? 3 : 4;
     // Octave 4
     s->midi.NoteOn(root4,         100);
@@ -257,15 +253,14 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
             if (key != KeyFinder::SILENCE) {
                 // Use the configured (Preferences) notation for the stored value,
                 // NOT notation_local — Up/Down cycling is display-only.
-                pfc::string8 key_str_storage;
                 const int cfg_n = static_cast<int>(foo_musical_key::cfg_notation.get());
-                const char* key_str = key_to_string_local(key, cfg_n, key_str_storage);
-                if (key_str && *key_str) {
+                const std::string key_str = key_text(key, cfg_n);
+                if (!key_str.empty()) {
                     file_info_impl info;
                     if (s->track->get_info(info)) {
                         pfc::string8 tag_name = foo_musical_key::cfg_tag_name.get();
                         if (tag_name.is_empty()) tag_name = foo_musical_key::kDefaultTagName;
-                        info.meta_set(tag_name, key_str);
+                        info.meta_set(tag_name, key_str.c_str());
                         metadb_hint_list_v3::ptr hints = metadb_hint_list_v3::create();
                         hints->add_hint_forced(s->track, info,
                                                s->track->get_filestats(), true);

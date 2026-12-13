@@ -1,6 +1,7 @@
 #pragma once
 #include <SDK/cfg_var.h>
-#include "key_notations.h"
+#include "core/key_notations.h"
+#include "core/custom_codes.h"
 
 // Persistent configuration settings (exported for use by other translation units)
 namespace foo_musical_key {
@@ -13,7 +14,7 @@ namespace foo_musical_key {
     extern cfg_var_modern::cfg_int    cfg_auto_write;
     extern cfg_var_modern::cfg_string cfg_custom_codes;
 
-    // Parses cfg_custom_codes (tab-delimited, 25 entries) into out[25].
-    // Missing or empty entries stay as empty pfc::string8 (caller falls back to StandardFlats).
-    void get_custom_codes(pfc::string8 out[25]);
+    // Reads cfg_custom_codes through core::parse_custom_codes().
+    // Missing or empty entries stay empty (callers fall back to Standard flats).
+    core::CustomCodes get_custom_codes();
 }

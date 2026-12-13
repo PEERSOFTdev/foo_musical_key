@@ -86,7 +86,7 @@ Implementation notes:
 
 - MIDI notes are played through Windows' default MIDI output device.
 - `src/midi_output.cpp` wraps the Win32 `midiOutOpen` / `midiOutShortMsg` API.
-- `src/key_profile.h` implements the Krumhansl-Schmuckler key-finding algorithm over a 12-bin pitch-class histogram accumulated from the notes the user plays.
+- `src/core/key_profile.h` implements the Krumhansl-Schmuckler key-finding algorithm over a 12-bin pitch-class histogram accumulated from the notes the user plays.
 - The detected key is displayed in a static control (`LTEXT`) and announced via `NotifyWinEvent(EVENT_SYSTEM_ALERT, ...)` for screen readers (NVDA, JAWS).
 - The **Clear (Del)** button resets the histogram, stops all playing notes, and returns to automatic inference.
 - `Up`/`Down` arrows cycle the notation display without committing to DB.
@@ -104,7 +104,7 @@ Implementation notes:
 
 ### 6. Notation system
 
-Five notations are supported (see `src/key_notations.h`):
+Five notations are supported (see `src/core/key_notations.h`):
 
 | Value | Name | Example |
 |-------|------|---------|
@@ -116,7 +116,7 @@ Five notations are supported (see `src/key_notations.h`):
 
 **Migration note:** v1.2.0 shifted the notation index (old 1=Camelot→2, old 2=OpenKey→3) to make room for Standard (sharps). A one-time migration via `initquit::on_init()` updates the stored value at component startup before any detection path reads it.
 
-Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23 + silence). Empty entries fall back to Standard (flats). The Preferences dialog shows a 4-per-row editable grid with a *Load preset* button.
+Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23 + silence). Empty entries fall back to Standard (flats). Parsing, saving and key-to-text resolution live in `src/core/custom_codes.h`, shared by the batch worker and the manual dialog; the migration and grid-slot mappings are in `src/core/key_mapping.h`. The Preferences dialog shows a 4-per-row editable grid with a *Load preset* button.
 
 ## Configuration model
 
@@ -142,9 +142,12 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/file_info_filter_key.*` | metadata/file tag mutation logic |
 | `src/manual_key_dialog.*` | MIDI piano by-ear detection dialog |
 | `src/midi_output.*` | Win32 MIDI output wrapper |
-| `src/key_profile.h` | K-S pitch-class histogram matching (manual dialog) |
+| `src/core/key_profile.h` | K-S pitch-class histogram matching (manual dialog) |
 | `src/preferences.*` | preferences page and config persistence |
-| `src/key_notations.h` | notation tables and conversion helpers |
+| `src/core/key_notations.h` | notation tables and conversion helpers |
+| `src/core/custom_codes.h` | custom-code storage format and key → text resolution |
+| `src/core/key_mapping.h` | grid-slot, notation-migration and key → tonic mappings |
+| `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
 | `src/stdafx.*` | precompiled header setup |
 | `src/foo_musical_key.rc` / `src/resource.h` | Windows resource metadata |

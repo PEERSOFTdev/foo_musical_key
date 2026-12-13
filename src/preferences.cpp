@@ -2,7 +2,9 @@
 #include "preferences.h"
 #include "guids.h"
 #include "resource.h"
-#include "key_notations.h"
+#include "core/key_notations.h"
+#include "core/custom_codes.h"
+#include "core/key_mapping.h"
 #include <SDK/cfg_var.h>
 #include <SDK/coreDarkMode.h>
 
@@ -16,29 +18,17 @@ namespace foo_musical_key {
     // Migration sentinel — stored as int (0 = not yet migrated, 1 = done)
     static cfg_var_modern::cfg_int cfg_notation_migrated(guid_cfg_notation_migrated, 0);
 
-    void get_custom_codes(pfc::string8 out[25]) {
-        pfc::string8 raw = cfg_custom_codes.get();
-        const char* p    = raw.get_ptr();
-        int idx = 0;
-        while (idx < 25) {
-            const char* tab = strchr(p, '\t');
-            if (!tab) {
-                out[idx++] = pfc::string8(p);
-                break;
-            }
-            out[idx++] = pfc::string8(p, static_cast<t_size>(tab - p));
-            p = tab + 1;
-        }
-        while (idx < 25) out[idx++] = pfc::string8();
+    core::CustomCodes get_custom_codes() {
+        const pfc::string8 raw = cfg_custom_codes.get();
+        return core::parse_custom_codes(std::string_view(raw.get_ptr(), raw.get_length()));
     }
 }
 
 using namespace foo_musical_key;
+using core::grid_slot_to_key_t;
 
 // ---------------------------------------------------------------------------
-// One-time notation index migration (v1.2.0)
-// Old values: 0=Standard, 1=Camelot, 2=OpenKey
-// New values: 0=Standard(flats), 1=Standard(sharps), 2=Camelot, 3=OpenKey, 4=Custom
+// One-time notation index migration (v1.2.0), mapping in core::migrate_notation_index().
 // Must run at component init so detection paths see the correct value regardless
 // of whether the Preferences page has ever been opened.
 // ---------------------------------------------------------------------------
@@ -46,9 +36,7 @@ class notation_migration_t : public initquit {
 public:
     void on_init() override {
         if (cfg_notation_migrated.get() == 0) {
-            int64_t n = cfg_notation.get();
-            if (n == 1) cfg_notation = 2;
-            else if (n == 2) cfg_notation = 3;
+            cfg_notation = core::migrate_notation_index(cfg_notation.get());
             cfg_notation_migrated = 1;
         }
     }
@@ -56,17 +44,7 @@ public:
 };
 static service_factory_single_t<notation_migration_t> g_notation_migration;
 
-// ---------------------------------------------------------------------------
-// Grid slot <-> key_t mapping
-// Slots 0-11:  major keys  key_t 0,2,4,6,8,10,12,14,16,18,20,22
-// Slots 12-23: minor keys  key_t 1,3,5,7,9,11,13,15,17,19,21,23
-// Slot 24:     silence
-// ---------------------------------------------------------------------------
-static int grid_slot_to_key_t(int slot) {
-    if (slot < 12)  return slot * 2;
-    if (slot < 24)  return (slot - 12) * 2 + 1;
-    return 24; // silence sentinel
-}
+// Grid slot <-> key_t mapping: see core::grid_slot_to_key_t().
 
 // Canonical label for each grid slot (shown as static text left of each edit)
 static const char* const kSlotLabels[25] = {
@@ -116,7 +94,7 @@ private:
     void OnChanged() { m_callback->on_state_changed(); }
     void UpdateCustomGridEnabled();
     void LoadPresetIntoGrid(int preset_idx);
-    void ReadCustomCodesFromGrid(pfc::string8 codes[25]);
+    core::CustomCodes ReadCustomCodesFromGrid();
 
     static INT_PTR CALLBACK DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
 
@@ -158,12 +136,14 @@ void CKeyPreferences::LoadPresetIntoGrid(int preset_idx) {
     OnChanged();
 }
 
-void CKeyPreferences::ReadCustomCodesFromGrid(pfc::string8 codes[25]) {
+core::CustomCodes CKeyPreferences::ReadCustomCodesFromGrid() {
+    core::CustomCodes codes;
     for (int slot = 0; slot < 24; ++slot) {
         int kt = grid_slot_to_key_t(slot);
-        codes[kt] = GetItemUtf8(m_wnd, IDC_KEY_CODE_0 + slot);
+        codes[kt] = GetItemUtf8(m_wnd, IDC_KEY_CODE_0 + slot).get_ptr();
     }
-    codes[24] = GetItemUtf8(m_wnd, IDC_KEY_CODE_24); // silence
+    codes[core::kSilenceSlot] = GetItemUtf8(m_wnd, IDC_KEY_CODE_24).get_ptr();
+    return codes;
 }
 
 INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -210,13 +190,12 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
         SendDlgItemMessageW(wnd, IDC_LOAD_PRESET, CB_SETCURSEL, 0, 0);
 
         // Custom key code grid from cfg
-        pfc::string8 codes[25];
-        get_custom_codes(codes);
+        const core::CustomCodes codes = get_custom_codes();
         for (int slot = 0; slot < 24; ++slot) {
             int kt = grid_slot_to_key_t(slot);
-            SetItemUtf8(wnd, IDC_KEY_CODE_0 + slot, codes[kt].get_ptr());
+            SetItemUtf8(wnd, IDC_KEY_CODE_0 + slot, codes[kt].c_str());
         }
-        SetItemUtf8(wnd, IDC_KEY_CODE_24, codes[24].get_ptr());
+        SetItemUtf8(wnd, IDC_KEY_CODE_24, codes[core::kSilenceSlot].c_str());
 
         self->UpdateCustomGridEnabled();
         return TRUE;
@@ -270,14 +249,7 @@ void CKeyPreferences::apply() {
     cfg_skip_existing = IsDlgButtonChecked(m_wnd, IDC_SKIP_EXISTING) ? 1 : 0;
     cfg_auto_write    = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    ? 1 : 0;
 
-    pfc::string8 codes[25];
-    ReadCustomCodesFromGrid(codes);
-    pfc::string8 serialized;
-    for (int i = 0; i < 25; ++i) {
-        if (i > 0) serialized += "\t";
-        serialized += codes[i];
-    }
-    cfg_custom_codes = serialized.get_ptr();
+    cfg_custom_codes = core::serialize_custom_codes(ReadCustomCodesFromGrid()).c_str();
 
     OnChanged();
 }
@@ -311,13 +283,7 @@ bool CKeyPreferences::HasChanged() {
 
     // Compare custom codes by parsed entries (avoids false positive from
     // "" stored vs. tab-separated serialization of 25 empty fields)
-    pfc::string8 grid_codes[25];
-    ReadCustomCodesFromGrid(grid_codes);
-    pfc::string8 stored_codes[25];
-    get_custom_codes(stored_codes);
-    for (int i = 0; i < 25; ++i) {
-        if (grid_codes[i] != stored_codes[i]) return true;
-    }
+    if (ReadCustomCodesFromGrid() != get_custom_codes()) return true;
 
     return false;
 }

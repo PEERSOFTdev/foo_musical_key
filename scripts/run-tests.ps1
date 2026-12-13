@@ -36,7 +36,7 @@ param(
 )
 
 # Update together with the tests; the script fails on any other count.
-$ExpectedTestCases = 1
+$ExpectedTestCases = 28
 
 $ErrorActionPreference = 'Stop'
 # Localised compiler messages (e.g. Czech) are garbled in the legacy console code
@@ -90,8 +90,8 @@ if (-not $SkipBuild) {
     # MSBuild repeats a warning per project that includes the header, so count unique lines.
     $warnings = @(Get-Content $warnLog | Where-Object { $_ -match ': warning ' } | Sort-Object -Unique)
     # A warning is ours when any of these holds:
-    #  - its file sits directly in a folder named src or tests AND a file of that
-    #    name exists in this repository's src\ or tests\ (both are flat);
+    #  - its path, from the last \src\ or \tests\ segment on, names a file that
+    #    exists at the same place in this repository (so src\core\ counts too);
     #  - its file is one of our own project or solution files, by name, in any
     #    folder (MSB warnings such as MSB4011, with or without a position);
     #  - it is a linker, librarian or compiler command-line warning (no source
@@ -110,12 +110,10 @@ if (-not $SkipBuild) {
         $path = $Matches['path'].Trim() -replace '/', '\'
         $leaf = Split-Path -Leaf $path
         if ($leaf -match $ownProjFile) { return $true }
-        # A bare tool name such as "LINK" has no parent, and Split-Path -Leaf
-        # would throw on the empty string.
-        $parent = Split-Path -Parent $path
-        if (-not $parent) { return $false }
-        $dir = Split-Path -Leaf $parent
-        ($dir -in 'src', 'tests') -and (Test-Path -LiteralPath (Join-Path $repoRoot "$dir\$leaf"))
+        # Greedy .* picks the last src/tests segment, so a repository that itself
+        # lives below a folder named src or tests still resolves correctly.
+        if ($path -notmatch '^.*\\(?<top>src|tests)\\(?<rel>.+)$') { return $false }
+        Test-Path -LiteralPath (Join-Path $repoRoot "$($Matches['top'])\$($Matches['rel'])")
     })
     Write-Step "warnings: $($ours.Count) in our sources, $($warnings.Count - $ours.Count) in third-party code (full list: $warnLog)."
     if ($ours.Count -gt 0) {

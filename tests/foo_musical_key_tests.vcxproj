@@ -110,6 +110,9 @@
   <ItemGroup>
     <ClCompile Include="test_main.cpp" />
     <ClCompile Include="test_key_notations.cpp" />
+    <ClCompile Include="test_custom_codes.cpp" />
+    <ClCompile Include="test_key_profile.cpp" />
+    <ClCompile Include="test_key_mapping.cpp" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
