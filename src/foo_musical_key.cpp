@@ -2,7 +2,7 @@
 
 DECLARE_COMPONENT_VERSION(
     "Musical Key Analyser",
-    "1.2.0",
+    "1.2.1",
     "Detects the musical key of selected tracks using libkeyfinder\n"
     "and writes the result to the foobar2000 metadata database.\n\n"
     "v1.2: Standard (sharps) notation preset; Custom key codes; skip-existing-tag\n"

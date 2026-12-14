@@ -1,7 +1,7 @@
 {
   "$comment": "builtin-baseline pins every transitive port; overrides pin the direct and licence-relevant ones explicitly so a baseline bump cannot silently change them.",
   "name": "foo-musical-key",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "builtin-baseline": "d46283cf33cf5de7bd88e12156ce03882be1f179",
   "dependencies": [
     "libkeyfinder",

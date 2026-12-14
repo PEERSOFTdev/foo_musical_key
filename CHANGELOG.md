@@ -6,6 +6,8 @@ new version's section, so write notes here as changes are made, in user terms.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-14
+
 Fixes:
 * foobar2000 1.5 and 1.6 no longer crash at start-up with this component installed (v1.2.0 crashed them, because its settings needed foobar2000 2.0).
 * Settings made with v1.2.0 in foobar2000 2.x are taken over automatically.
