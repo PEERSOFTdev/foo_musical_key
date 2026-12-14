@@ -1,7 +1,7 @@
 # Changelog
 
 Release notes for foo_musical_key. Each GitHub release shows the section of
-its version from this file; `scripts/release.ps1` turns "Unreleased" into the
+its version from this file; `scripts/release.sh` turns "Unreleased" into the
 new version's section, so write notes here as changes are made, in user terms.
 
 ## [Unreleased]

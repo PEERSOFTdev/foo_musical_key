@@ -9,7 +9,8 @@ Last updated: 2026-12-13.
 
 ## 1. Current state
 
-- Component version 1.2.0 (`src/foo_musical_key.cpp`), released as `v1.2.0`.
+- Component version 1.2.1 (`src/foo_musical_key.cpp`), released as `v1.2.1`
+  on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
 - 34 doctest unit test cases (381 assertions) over `src/core/`, including
@@ -19,7 +20,7 @@ Last updated: 2026-12-13.
 - Loads and keeps its settings in foobar2000 2.26.3 (x64, x86) and 1.6.20
   (x86), checked in throwaway installs (3.9, 3.10). v1.2.0 crashed 1.6;
   fixed, with v1.2.0 settings imported on 2.x (3.10). "Detect key" works
-  inside foobar2000 on all three (3.11). Not released yet.
+  inside foobar2000 on all three (3.11). Both fixes are in v1.2.1.
 - CI is green: run 49159072557 (commit `5c8fdf7`) built, tested and packaged
   both architectures.
 
@@ -323,9 +324,10 @@ report written during a run fails it and is quoted.
   tag, then on the rejected push removed the tag and the commit and
   restored the files: back at the starting commit, clean, no "9.9.9" left.
   If a push fails, origin is asked first; if the tag got there anyway, or
-  origin cannot be reached, nothing is undone. Not yet exercised: following
-  the release workflow and checking the GitHub release (needs a real
-  release).
+  origin cannot be reached, nothing is undone. The first real release,
+  v1.2.1 (2026-12-14), ran through completely: tests, packaging, all
+  foobar2000 checks, signed commit e83fd75 and tag, push, release workflow
+  49413683327 succeeded, GitHub release with the .fb2k-component checked.
 
 ## 4. Not verified
 
@@ -382,7 +384,7 @@ report written during a run fails it and is quoted.
 ## 7. Next steps
 
 1. (Done: focus fix confirmed with NVDA, 3.12.)
-2. Release v1.2.1 with `scripts/release.sh` (3.13): the 1.6 crash fix
-   (3.10) and the focus fix (3.12).
+2. (Done: v1.2.1 released 2026-12-14, with the 1.6 crash fix (3.10) and
+   the focus fix (3.12).)
 3. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

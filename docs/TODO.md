@@ -23,7 +23,7 @@ Feedback and requests: the
 - Fixed a crash in foobar2000 1.6 (v1.2.0 crashed it at start-up); settings
   saved by v1.2.0 in foobar2000 2.x are kept. Loading, settings and key
   detection are checked automatically in test
-  installs of foobar2000 2.26.3 and 1.6.20. Not released yet.
+  installs of foobar2000 2.26.3 and 1.6.20. Released in v1.2.1.
 - Parallel analysis was tried in v1.2.0 and removed again: with whole tracks
   in memory it was limited by memory speed and did not pay off. It comes back
   after the memory work below (measurements in `HANDOFF.md` 3.4).
