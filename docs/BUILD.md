@@ -134,6 +134,15 @@ pwsh -NoProfile -File .\scripts\fb2k-detect-test.ps1 -Target x86-1.6    # one ta
 
 Writes four 12-second WAV files with known keys (C major, A minor, Eb major, F# minor) into `..\fb2k-test\musical-key\detect-audio`, then, with the same throwaway installs and precautions as above, has the component's self-test run the context menu command "Detect key" on them by its GUID. With the default settings each file must get the key in Standard (flats) notation in foobar2000's database: C, Am, Eb, Gbm. The files themselves are not written.
 
+## Checking the manual dialog's focus
+
+```powershell
+pwsh -STA -NoProfile -File .\scripts\fb2k-focus-test.ps1                    # x64, current build
+pwsh -STA -NoProfile -File .\scripts\fb2k-focus-test.ps1 -Target x86-1.6    # another target
+```
+
+**Only while nobody is using the computer:** this script types Alt+Tab and moves the foreground window. It opens the manual dialog in a throwaway foobar2000 (self-test hook `FMK_SELFTEST_OPEN_MANUAL_FILE`), then repeatedly switches to a helper window and back, by Alt+Tab and by activating foobar2000's main window directly, and asks Windows where the foreground and the keyboard focus land. It passes only if every switch reaches the dialog. Not part of `release.sh`, because of its effect on the desktop. Background in `HANDOFF.md` 3.12.
+
 ## Packaging for foobar2000
 
 After both architectures are built:

@@ -267,11 +267,40 @@ report written during a run fails it and is quoted.
   "unavailable" and the focus is lost; Ctrl+Alt+Del or Ctrl+Shift+Esc and
   back restores it. `ShowManualKeyDialog` creates the dialog modeless,
   owned by the main window, disables the main window and runs its own
-  message loop; Alt+Tab likely lands on the disabled main window without
-  Windows passing activation to the dialog. Bead fmk-vj0; candidate fixes:
-  the SDK's `modal_dialog_scope`, an own Alt+Tab entry (`WS_EX_APPWINDOW`).
-  Not yet reproduced; reproducing it moves the foreground window, so do it
-  only while the user is away.
+  message loop.
+- Cause, measured with `scripts/fb2k-focus-test.ps1` (self-test hook
+  `FMK_SELFTEST_OPEN_MANUAL_FILE`; the script types Alt+Tab and moves the
+  foreground, so it runs only while the user is away): Windows lets the
+  disabled main window be activated directly (taskbar click,
+  `SwitchToThisWindow`), nothing passes that on to the dialog, and the main
+  window then counts as the app's last active window, so every later
+  Alt+Tab lands on it too. Foreground and focus are then the DISABLED main
+  window, which NVDA calls "unavailable". With the v1.2.0-equivalent build
+  every direct activation lost the focus (5 of 5).
+- An own Alt+Tab entry (`WS_EX_APPWINDOW`) plus `modal_dialog_scope` alone
+  did not help (same 9 of 10 failures in the first measurement). The fix
+  that works: while the dialog is open, the main window is subclassed
+  (`SetWindowSubclass`) and posts any activation back to the dialog, which
+  calls `SetForegroundWindow` on itself. Kept as well: the own Alt+Tab and
+  taskbar entry, `modal_dialog_scope`, `SetForegroundWindow` on opening, and
+  on closing the main window is enabled before the dialog is destroyed (so
+  Windows does not hand the focus to another program).
+- Result with the fix: 10 of 10 switches (5 Alt+Tab, 5 direct activations)
+  reached the dialog with the focus inside it, on 2.26.3 x64, 2.26.3 x86
+  and 1.6.20 x86; smoke, settings and detection checks still pass. The
+  pre-fix build is kept in `..\fb2k-test\musical-key\focus-before`. Bead
+  fmk-vj0. Confirmed by the user with NVDA on 2026-12-14 (x64 test install,
+  final build): Alt+Tab to foobar2000 and to the dialog both land in the
+  dialog, and closing it returns to foobar2000.
+- Review follow-ups, also in the fix: if foobar2000 receives WM_QUIT while
+  the dialog is open, the dialog is now closed properly (before, it outlived
+  its state, which v1.2.0 already got wrong); a minimised dialog is restored
+  before it takes the focus back. Minimising is not offered to the user at
+  all: the dialog resource has no WS_MINIMIZEBOX (only `DS_MODALFRAME |
+  WS_POPUP | WS_CAPTION | WS_SYSMENU`), so its own taskbar button and Win+M
+  do not minimise it, as before; not measured, because Win+M would minimise
+  the user's windows too.
+- Final build: the focus test passes 10 of 10 on 2.26.3 x64, x86 and 1.6.20.
 
 ### 3.13 Releases
 
@@ -303,7 +332,6 @@ report written during a run fails it and is quoted.
 - Automatic tag writing to files (option "write tags automatically") after
   the `src/core` refactor; everything else of the foobar2000 glue is checked
   (3.9-3.12).
-- The NVDA focus problem (3.12) is not reproduced or fixed.
 - Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
   self-test to seed settings); the stand-in build in 3.10 stores them the
   same way.
@@ -353,9 +381,8 @@ report written during a run fails it and is quoted.
 
 ## 7. Next steps
 
-1. NVDA focus problem in the manual dialog (3.12): reproduce while the user
-   is away, fix, user confirms with NVDA.
+1. (Done: focus fix confirmed with NVDA, 3.12.)
 2. Release v1.2.1 with `scripts/release.sh` (3.13): the 1.6 crash fix
-   (3.10), and the focus fix if ready.
+   (3.10) and the focus fix (3.12).
 3. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

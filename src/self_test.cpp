@@ -2,6 +2,7 @@
 #include "preferences.h"
 #include "guids.h"
 #include "key_detection_thread.h"
+#include "manual_key_dialog.h"
 #include "core/custom_codes.h"
 #include <algorithm>
 #include <cstdio>
@@ -29,6 +30,12 @@
 //   until every file has the key tag (or a watchdog expires), and add one
 //   "detect=<file name>|<tag value as hex>" line per file plus
 //   "detect_complete=1|0" to the report (scripts\fb2k-detect-test.ps1).
+// - FMK_SELFTEST_OPEN_MANUAL_FILE=<audio file>, together with the report:
+//   open the manual (piano) dialog for that file exactly as the context menu
+//   does, and finish the report only when the dialog is closed
+//   ("manual_dialog_closed=1"). scripts\fb2k-focus-test.ps1 meanwhile moves
+//   the foreground window around, checks where the focus lands, and closes
+//   the dialog with WM_CLOSE (= Escape, nothing written).
 
 namespace {
 
@@ -206,6 +213,24 @@ void run_self_test(const std::wstring& report_path) {
     if (!detect_dir.empty()) {
         start_detect_check(report_path, std::move(report), detect_dir);
         return;
+    }
+
+    const std::wstring manual_file = environment_value(L"FMK_SELFTEST_OPEN_MANUAL_FILE");
+    if (!manual_file.empty()) {
+        // An exception must end up in the report, not crash foobar2000 from
+        // inside this main-thread callback.
+        try {
+            pfc::string8 canonical;
+            filesystem::g_get_canonical_path(pfc::stringcvt::string_utf8_from_wide(manual_file.c_str()), canonical);
+            metadb_handle_ptr handle;
+            metadb::get()->handle_create(handle, make_playable_location(canonical, 0));
+            // Blocks in the dialog's own message loop until the dialog closes,
+            // like the context menu command "Detect key manually".
+            ShowManualKeyDialog(core_api::get_main_window(), handle);
+            report += "manual_dialog_closed=1\n";
+        } catch (const std::exception& e) {
+            report += std::string("manual_dialog_error=") + e.what() + "\n";
+        }
     }
     finish(report_path, report);
 }

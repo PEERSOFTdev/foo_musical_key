@@ -9,6 +9,7 @@ new version's section, so write notes here as changes are made, in user terms.
 Fixes:
 * foobar2000 1.5 and 1.6 no longer crash at start-up with this component installed (v1.2.0 crashed them, because its settings needed foobar2000 2.0).
 * Settings made with v1.2.0 in foobar2000 2.x are taken over automatically.
+* Manual key detection dialog: switching back to foobar2000 (Alt+Tab, taskbar) now always lands in the dialog. Before, the focus could stay on foobar2000's disabled main window, which screen readers such as NVDA announce as "unavailable". The dialog now also has its own Alt+Tab and taskbar entry.
 
 Enhancements:
 * Built with the current foobar2000 SDK (2026-12-03).

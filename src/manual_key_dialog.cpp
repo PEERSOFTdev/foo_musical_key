@@ -8,6 +8,9 @@
 #include "preferences.h"
 #include "resource.h"
 #include <SDK/coreDarkMode.h>
+#include <commctrl.h>
+// SetWindowSubclass / RemoveWindowSubclass / DefSubclassProc (watch_owner).
+#pragma comment(lib, "comctl32.lib")
 
 // ---------------------------------------------------------------------------
 // QWERTY → MIDI note mapping (two octaves, home row = octave 4, top = octave 5)
@@ -119,6 +122,48 @@ static void update_display(HWND hDlg, DlgState* s) {
 
 // Play the tonic triad for the given key_t (0..23) using the MIDI output.
 // Played in octave 4 and doubled in octave 5 for audibility over loud music.
+// Closes the dialog. The owner (foobar2000's main window) is enabled again
+// first: if the dialog is destroyed while its owner is still disabled, the
+// app has no window that can take the focus, and Windows activates some
+// other program instead, another focus jump for screen readers.
+// --- Keeping the focus in the dialog (bead fmk-vj0, HANDOFF.md 3.12) -------
+// While the dialog is open the main window is disabled, but Windows still
+// lets it be activated (taskbar click, SwitchToThisWindow, some screen
+// reader actions). Nothing then passes the activation on to the dialog, the
+// main window becomes the app's last active window, and from then on every
+// Alt+Tab lands on the disabled main window: screen readers say
+// "unavailable". So the main window is subclassed while the dialog is open
+// and hands any activation straight back to the dialog.
+constexpr UINT     WM_FMK_REACTIVATE = WM_APP + 1;
+constexpr UINT_PTR kOwnerSubclassId  = 0x464D4B31;  // "FMK1"
+
+static LRESULT CALLBACK owner_subclass_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp,
+                                            UINT_PTR, DWORD_PTR ref) {
+    const HWND dialog = reinterpret_cast<HWND>(ref);
+    if ((msg == WM_ACTIVATE && LOWORD(wp) != WA_INACTIVE) || msg == WM_SETFOCUS) {
+        // Posted, not done here: changing the active window from inside
+        // WM_ACTIVATE processing is unreliable.
+        if (IsWindow(dialog)) PostMessageW(dialog, WM_FMK_REACTIVATE, 0, 0);
+    }
+    return DefSubclassProc(wnd, msg, wp, lp);
+}
+
+static void watch_owner(HWND hDlg) {
+    SetWindowSubclass(GetWindow(hDlg, GW_OWNER), owner_subclass_proc, kOwnerSubclassId,
+                      reinterpret_cast<DWORD_PTR>(hDlg));
+}
+
+static void unwatch_owner(HWND hDlg) {
+    // Safe to call more than once.
+    RemoveWindowSubclass(GetWindow(hDlg, GW_OWNER), owner_subclass_proc, kOwnerSubclassId);
+}
+
+static void close_dialog(HWND hDlg) {
+    unwatch_owner(hDlg);
+    EnableWindow(GetWindow(hDlg, GW_OWNER), TRUE);
+    DestroyWindow(hDlg);
+}
+
 static void play_triad(DlgState* s, int key_t) {
     s->midi.AllNotesOff();
     const int pitch_class = foo_musical_key::core::key_tonic_pitch_class(key_t);
@@ -270,12 +315,12 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
                 }
             }
             s->running = false;
-            DestroyWindow(hDlg);
+            close_dialog(hDlg);
             return TRUE;
         }
         case IDCANCEL:
             s->running = false;
-            DestroyWindow(hDlg);
+            close_dialog(hDlg);
             return TRUE;
         case IDC_CLEAR_NOTES:
             clear_notes(hDlg, s);
@@ -288,7 +333,17 @@ static INT_PTR CALLBACK DlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lPara
         SendMessage(hDlg, WM_COMMAND, IDCANCEL, 0);
         return TRUE;
 
+    case WM_FMK_REACTIVATE:
+        // The main window was activated while this dialog is open: take the
+        // activation back; the dialog manager restores the focused control.
+        // With its own taskbar button the dialog can be minimised on its own,
+        // and a minimised window cannot usefully take the focus.
+        if (IsIconic(hDlg)) ShowWindow(hDlg, SW_RESTORE);
+        SetForegroundWindow(hDlg);
+        return TRUE;
+
     case WM_DESTROY:
+        unwatch_owner(hDlg);
         if (s) {
             s->midi.Close();
             s->running = false;
@@ -318,15 +373,30 @@ void ShowManualKeyDialog(HWND parent, metadb_handle_ptr track) {
         return;
     }
 
+    // Own Alt+Tab and taskbar entry: the dialog is owned by the main window,
+    // so without this Alt+Tab offers only the main window, which is disabled
+    // while the dialog is open; Windows then sometimes leaves the focus on
+    // it, and screen readers announce "unavailable" (bead fmk-vj0).
+    SetWindowLongPtrW(hDlg, GWL_EXSTYLE,
+                      GetWindowLongPtrW(hDlg, GWL_EXSTYLE) | WS_EX_APPWINDOW);
+    // Tells foobar2000 which modal dialog is open, so it can bring it to the
+    // front instead of starting other modal operations.
+    modal_dialog_scope modal_scope(hDlg);
+
     ShowWindow(hDlg, SW_SHOW);
     EnableWindow(parent, FALSE);
+    watch_owner(hDlg);
+    SetForegroundWindow(hDlg);
 
     // Custom message loop: redirect WM_KEYDOWN/WM_KEYUP to the dialog window
     // before IsDialogMessage gets a chance to swallow them.
     MSG msg;
     while (state.running) {
         if (!GetMessage(&msg, nullptr, 0, 0)) {
-            // WM_QUIT — re-post and bail out
+            // WM_QUIT — re-post and bail out. Close the dialog properly first:
+            // its WM_DESTROY needs `state`, which ends with this function, and
+            // the main window must not stay subclassed.
+            if (IsWindow(hDlg)) close_dialog(hDlg);
             PostQuitMessage(static_cast<int>(msg.wParam));
             break;
         }
