@@ -72,6 +72,15 @@ jobs:
         shell: pwsh
         run: |
           $version = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME.Substring(1) } else { "manual" }
+          if ($version -ne "manual") {
+            # The tag must match the version the component reports in
+            # foobar2000, or users would see a different number than the release.
+            $source = Get-Content src\foo_musical_key.cpp -Raw
+            $declared = [regex]::Match($source, 'DECLARE_COMPONENT_VERSION\(\s*"[^"]+"\s*,\s*"([^"]+)"').Groups[1].Value
+            if ($declared -ne $version) { throw "Tag v$version does not match DECLARE_COMPONENT_VERSION '$declared'" }
+            # Release notes come from CHANGELOG.md; fails if the section is missing or empty.
+            .\scripts\release-notes.ps1 -Version $version -OutFile release-notes.md
+          }
           "value=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Package component
@@ -90,4 +99,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist\*.fb2k-component
-          generate_release_notes: true
+          body_path: release-notes.md

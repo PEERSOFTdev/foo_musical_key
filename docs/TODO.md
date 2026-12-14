@@ -67,6 +67,7 @@ Preferences. Candidates to evaluate:
 
 ## Packaging and release
 
-- A one-command release with changelog, release notes template and version
-  stamping.
 - Signed release artifacts, if distribution needs them.
+
+(Done: one-command releases with `CHANGELOG.md` as the release notes and the
+version stamped into the component, package and tag; see `docs/BUILD.md`.)

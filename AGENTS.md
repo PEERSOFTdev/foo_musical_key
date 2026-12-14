@@ -45,7 +45,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 - **GPG-signed commits required** — `.githooks/post-commit` auto-resets unsigned commits; `.githooks/pre-push` rejects unsigned commits
 - Hooks are activated via `core.hooksPath=.githooks` (already set)
 - `.gitattributes` owns line endings: LF in the repository, CRLF in the working tree, LF for `.githooks/*` and `*.sh` so the hooks run
-- Tags (`v*`) trigger the release workflow
+- Releases: `scripts/release.sh <version>` from WSL (signing works there, not in Windows PowerShell); it bumps the version, turns "Unreleased" in `CHANGELOG.md` into the release section, tests, makes a signed commit and tag and pushes them; the `v*` tag triggers the release workflow (see `docs/BUILD.md`). Keep `CHANGELOG.md` "Unreleased" up to date in user terms.
 - Pre-commit code review required: Do a rubberduck review of currently uncommitted changes; pass the rubberduck output to code review; if the code review results in further required changes, perform them and repeat this step until no changes to do.
 
 ## Testing in foobar2000
@@ -70,7 +70,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 ## CI
 
 - `.github/workflows/build.yml` — builds and tests both archs via `scripts/run-tests.ps1`, packages, uploads artifacts
-- `.github/workflows/release.yml` — same + publishes GitHub Release on `v*` tags
+- `.github/workflows/release.yml` — same + checks the tag against `DECLARE_COMPONENT_VERSION` and publishes the GitHub Release on `v*` tags with notes from `CHANGELOG.md`
 
 ## Architecture
 

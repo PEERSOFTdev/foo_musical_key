@@ -256,13 +256,54 @@ report written during a run fails it and is quoted.
   always have it; the self-test loads it first with
   `metadb_io_v2::load_info_async`.
 
+### 3.12 Manual check by the user; NVDA focus problem in the manual dialog
+
+- 2026-12-14 the user checked in the x64 test install (current build):
+  preferences with Custom notation (save, reopen), "Detect key" with a
+  custom code, and the manual piano dialog (notation cycling, OK writes the
+  configured notation). All passed.
+- Reported at the same time, also present in v1.2.0: sometimes, after
+  Alt+Tab to foobar2000 while the manual dialog is open, NVDA says
+  "unavailable" and the focus is lost; Ctrl+Alt+Del or Ctrl+Shift+Esc and
+  back restores it. `ShowManualKeyDialog` creates the dialog modeless,
+  owned by the main window, disables the main window and runs its own
+  message loop; Alt+Tab likely lands on the disabled main window without
+  Windows passing activation to the dialog. Bead fmk-vj0; candidate fixes:
+  the SDK's `modal_dialog_scope`, an own Alt+Tab entry (`WS_EX_APPWINDOW`).
+  Not yet reproduced; reproducing it moves the foreground window, so do it
+  only while the user is away.
+
+### 3.13 Releases
+
+- `scripts/release.sh <version>` (bash, WSL or MSYS2; relative paths only)
+  does the whole release; see `docs/BUILD.md`. It runs from WSL because
+  commits and tags are signed there: Git for Windows has signing enabled with
+  the same key, but on 2026-12-14 its `gpg.exe --list-secret-keys` hung for
+  over two minutes (killed, with the `gpg-agent`/`keyboxd` it had started),
+  and the user does not want GPG set up for PowerShell.
+- Release notes live in `CHANGELOG.md` (history taken from the published
+  GitHub releases); `scripts/release-notes.ps1` extracts a version's section
+  and reproduces the published v1.2.0 notes exactly. The release workflow
+  now uses it instead of generated notes and fails if the tag differs from
+  `DECLARE_COMPONENT_VERSION`.
+- Until the push succeeds everything is local, and any failure undoes it all
+  (tag, release commit, version bump). Evidence: in a scratch clone whose
+  origin rejected every push, `release.sh 9.9.9 --skip-foobar --no-watch`
+  bumped the version, rebuilt and tested both architectures (34/34 each),
+  packaged `foo_musical_key-9.9.9.fb2k-component`, made a signed commit and
+  tag, then on the rejected push removed the tag and the commit and
+  restored the files: back at the starting commit, clean, no "9.9.9" left.
+  If a push fails, origin is asked first; if the tag got there anyway, or
+  origin cannot be reached, nothing is undone. Not yet exercised: following
+  the release workflow and checking the GitHub release (needs a real
+  release).
+
 ## 4. Not verified
 
-- The foobar2000-facing glue after the `src/core` refactor (`1a6724b`):
-  preferences page with Custom notation and the manual dialog. Tested are
-  the core logic, loading (3.9), settings storage (3.10) and batch
-  detection through the context menu command (3.11); the dialogs and
-  automatic tag writing to files are not.
+- Automatic tag writing to files (option "write tags automatically") after
+  the `src/core` refactor; everything else of the foobar2000 glue is checked
+  (3.9-3.12).
+- The NVDA focus problem (3.12) is not reproduced or fixed.
 - Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
   self-test to seed settings); the stand-in build in 3.10 stores them the
   same way.
@@ -312,7 +353,9 @@ report written during a run fails it and is quoted.
 
 ## 7. Next steps
 
-1. A short manual check of the dialogs (4), then a bug-fix release v1.2.1
-   with the 1.6 crash fix (3.10).
-2. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
-3. Listing on foobar2000.org (6.3), `LEGAL.md`, a `release` script.
+1. NVDA focus problem in the manual dialog (3.12): reproduce while the user
+   is away, fix, user confirms with NVDA.
+2. Release v1.2.1 with `scripts/release.sh` (3.13): the 1.6 crash fix
+   (3.10), and the focus fix if ready.
+3. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
+4. Listing on foobar2000.org (6.3), `LEGAL.md`.

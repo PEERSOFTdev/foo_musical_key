@@ -146,6 +146,25 @@ This creates a `.fb2k-component` package in `dist\`.
 
 If `-Version` is omitted, the script reads the version from `src\foo_musical_key.cpp`.
 
+## Releasing
+
+Write the release notes under `## [Unreleased]` in `CHANGELOG.md` as changes are made, in user terms. Then, from WSL (or MSYS2), where `git` signs commits and tags with GPG:
+
+```bash
+scripts/release.sh 1.2.1 --dry-run   # every check, nothing changed
+scripts/release.sh 1.2.1             # the release
+```
+
+The script reports each step on its own line and ends with a tone. It:
+
+1. checks that the version is newer than the current one, that `master` is clean and in sync with `origin`, that the tag is unused and that `CHANGELOG.md` has notes under "Unreleased" (and shows them);
+2. sets the version in `src/foo_musical_key.cpp` and `vcpkg.json` and turns "Unreleased" into `## [<version>] - <date>`;
+3. runs the unit tests with a full rebuild on x64 and x86, packages the component and runs the three checks in throwaway foobar2000 installs (foobar2000 starts minimised; `--skip-foobar` skips them);
+4. exports the beads, makes the signed commit `chore(release): v<version>` and the signed tag `v<version>`, and pushes both atomically;
+5. waits for the release workflow and checks that the GitHub release has `foo_musical_key-<version>.fb2k-component` (`--no-watch` skips this).
+
+If a step before the commit fails, the version bump is undone. It needs PowerShell 7 on Windows (`pwsh.exe` from WSL, `pwsh` from MSYS2), `git` with GPG signing, and `gh` logged in.
+
 ## GitHub Actions
 
 ### `build.yml`
@@ -159,9 +178,10 @@ If `-Version` is omitted, the script reads the version from `src\foo_musical_key
 
 ### `release.yml`
 
-- runs on `v*` tags
+- runs on `v*` tags (made by `scripts/release.sh`)
+- fails unless the tag matches `DECLARE_COMPONENT_VERSION` in `src/foo_musical_key.cpp`
 - performs the same build, test and packaging steps, so a release is never published when the tests fail
-- publishes the `.fb2k-component` file as a GitHub Release asset
+- publishes the `.fb2k-component` file as a GitHub Release asset, with the version's section of `CHANGELOG.md` as release notes (`scripts/release-notes.ps1`)
 
 ## Troubleshooting
 
