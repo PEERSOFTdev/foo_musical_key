@@ -13,7 +13,7 @@ Last updated: 2026-12-13.
   on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 36 doctest unit test cases (446 assertions) over `src/core/`, including
+- 41 doctest unit test cases (468 assertions) over `src/core/`, including
   whole-track libkeyfinder detection of generated audio and its comparison
   with chunked analysis (3.14), run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
@@ -86,14 +86,47 @@ footprints (8×180 s mono) but not for realistic ones (8×300 s stereo:
 decoding must run on the `threaded_process` thread; that claim is unverified,
 see 6.1.
 
-### 3.5 Memory use comes from whole-track buffering
+### 3.5 Memory use came from whole-track buffering; the detector now streams
 
-`src/key_detector.cpp` appends every decoded sample, as `double`, to one
-`KeyFinder::AudioData` before calling `keyOfAudio()`. A 5-minute 44.1 kHz
-stereo track is about 26.5 M samples × 8 bytes ≈ 212 MB before libkeyfinder
-starts. Users reported 2–3 GB during scans (Hydrogenaudio thread, reply #17).
-This is also why 3.4 was bandwidth bound: a streaming chromagram would shrink
-the per-thread working set, the case where the harness scaled.
+Up to v1.2.1, `src/key_detector.cpp` appended every decoded sample, as
+`double`, to one `KeyFinder::AudioData` before calling `keyOfAudio()`, which
+copies it again (3.14): about 424 MB for a 5-minute 44.1 kHz stereo track.
+Users reported 2–3 GB during scans (Hydrogenaudio thread, reply #17). This is
+also why 3.4 was bandwidth bound.
+
+Since 2026-12-22 (unreleased) the detector uses `core::ChunkedKeyAnalyser`
+(`src/core/chunked_analyser.h`), which hands libkeyfinder 10 s chunks as
+they fill. It mixes each decoded block down to mono on arrival, with the
+same arithmetic as libkeyfinder's own first step, and moves each chunk into
+libkeyfinder instead of copying it: about 3.5 MB of samples at a time at
+44.1 kHz, whatever the track length or channel count. Mixing per block also
+reads a block whose channel count differs from the first within its bounds
+(the first version, never committed, indexed by the first block's count).
+Unit tests show its chunks do not depend on the decoder's block size, that
+a track under 10 s gives exactly the whole-track result, that a change of
+channel count mid-track is handled, and that a block with no channels or no
+frame rate fails the track instead of reporting silence.
+`scripts/fb2k-detect-test.ps1` passed with the final streaming build on
+2026-12-22 in foobar2000 2.26.3 (x64, x86) and 1.6.20 (x86): all four
+12 s files (one full chunk plus a partial one) got C, Am, Eb, Gbm.
+
+Memory inside foobar2000, measured 2026-12-22 in the throwaway 2.26.3
+installs: "Detect key" on one generated 10-minute 44.1 kHz stereo WAV (the
+C major cadence repeated), peaks from `GetProcessMemoryInfo` on the exited
+process, so they include foobar2000 itself:
+
+- x64: v1.2.1 peak working set 2,249 MB, peak private memory 2,315 MB;
+  streaming 65 MB and 24 MB.
+- x86: v1.2.1 1,558 MB and 1,567 MB; streaming 50 MB and 19 MB.
+- Both detected C major; the whole run took 4.1 s against 1.6 s (x64).
+
+v1.2.1 needed far more than the two copies estimated above (3.14): the
+10-minute track is 423 MB as `double`, and the peak was about 5.5 times
+that, which matches the 2–3 GB users reported. The measuring script was a
+one-off in the session's scratchpad, not in the repository.
+
+Not yet measured: keys on real tracks against the old whole-track path
+(6.2).
 
 ### 3.6 Manual dialog: one note is a major/minor tie
 
@@ -365,9 +398,8 @@ Read in the vcpkg build tree (`buildtrees/libkeyfinder/src/2.2.8-*/src`),
   1 s or larger chunks exceed 0.01. It now runs stereo only, at 4096
   frames, 1 s and 10 s, because the full sweep took 22 s of every test run
   (now about 10 s); 4096 is not a multiple of the downsampling factor, so
-  the remainder path is still covered. A 10 s chunk of 44.1 kHz stereo is
-  about 7 MB as `double` (14 MB with libkeyfinder's copy), against about
-  424 MB for a 5-minute track today.
+  the remainder path is still covered. The detector's 10 s chunk is about
+  3.5 MB (3.5), against about 424 MB for a 5-minute stereo track before.
 
 ## 4. Not verified
 
@@ -429,5 +461,8 @@ Read in the vcpkg build tree (`buildtrees/libkeyfinder/src/2.2.8-*/src`),
 1. (Done: focus fix confirmed with NVDA, 3.12.)
 2. (Done: v1.2.1 released 2026-12-14, with the 1.6 crash fix (3.10) and
    the focus fix (3.12).)
-3. Streaming chromagram to cut memory (3.5, 6.2), then retry parallel analysis (3.4, 6.1).
+3. Streaming chromagram to cut memory: the detector streams, and peak memory
+   in foobar2000 fell from 2.2 GB to 65 MB on a 10-minute track (3.5).
+   Before a release: a side-by-side comparison mode in the self-test, run on
+   the user's tracks (6.2). Then retry parallel analysis (3.4, 6.1).
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

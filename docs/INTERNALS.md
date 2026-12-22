@@ -76,8 +76,9 @@ fastest reliable option. The earlier statement that decoding must stay on the
 
 Implementation notes:
 - audio is decoded through foobar2000, so any format foobar2000 can decode is eligible
-- decoded blocks go to `core::PcmCollector` (`src/core/pcm_collector.h`), which the unit tests drive with generated audio
-- the current implementation analyzes the full track in memory (one `KeyFinder::AudioData` for the track being analysed, see `HANDOFF.md` 3.5)
+- decoded blocks go to `core::ChunkedKeyAnalyser` (`src/core/chunked_analyser.h`), which the unit tests drive with generated audio
+- the analyser hands libkeyfinder 10-second chunks as they fill (`progressiveChromagram()`), so memory does not grow with the track; libkeyfinder restarts its low-pass filter at each chunk, so the result is close to, not identical with, whole-track analysis (`HANDOFF.md` 3.5, 3.14)
+- `core::PcmCollector` (`src/core/pcm_collector.h`) is the whole-track path, kept for comparisons
 - samples are scaled to int16 range before passing to libkeyfinder
 - decode and libkeyfinder errors propagate as exceptions; the batch worker counts them as failed tracks
 - `KeyFinder::SILENCE` is returned when no tonal content is found
@@ -149,7 +150,8 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/core/key_notations.h` | notation tables and conversion helpers |
 | `src/core/custom_codes.h` | custom-code storage format and key → text resolution |
 | `src/core/key_mapping.h` | grid-slot, notation-migration and key → tonic mappings |
-| `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key |
+| `src/core/chunked_analyser.h` | decoded PCM → 10 s chunks → libkeyfinder → key (used by the detector) |
+| `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key (comparisons) |
 | `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
 | `src/self_test.cpp` | test hooks for the throwaway-foobar2000 scripts (`FMK_SELFTEST_*`), inert for users |
@@ -180,7 +182,6 @@ Required by parts of the foobar2000 SDK projects.
 
 ## Current limitations
 
-- full-track analysis loads all decoded samples into memory for the track being analysed
 - skip-existing check uses foobar2000 metadb state; externally modified tags may not be visible until the library is rescanned
 - no confidence score exposed
 - custom silence code is stored but has no observable effect (both detection paths handle SILENCE before calling the notation converter)

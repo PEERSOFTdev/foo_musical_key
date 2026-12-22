@@ -68,6 +68,9 @@
     <ClInclude Include="src\core\key_profile.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\core\chunked_analyser.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\core\pcm_collector.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -9,6 +9,7 @@
 #include <vector>
 #include <keyfinder/keyfinder.h>
 #include <keyfinder/workspace.h>
+#include "core/chunked_analyser.h"
 #include "core/pcm_collector.h"
 #include "synth.h"
 
@@ -114,4 +115,98 @@ TEST_CASE("chunked analysis detects the same key as whole-track analysis") {
                         channels, chunk, worst);
         }
     }
+}
+
+// --- core::ChunkedKeyAnalyser, the analyser key_detector.cpp uses ----------
+
+namespace {
+
+using foo_musical_key::core::ChunkedKeyAnalyser;
+
+// Feeds `samples` in decoder-sized blocks of `block_frames` and finishes.
+KeyFinder::key_t run_analyser(ChunkedKeyAnalyser& a, const std::vector<float>& samples,
+                              unsigned int channels, unsigned int block_frames) {
+    const auto total_frames = static_cast<unsigned int>(samples.size() / channels);
+    for (unsigned int f = 0; f < total_frames; f += block_frames) {
+        const unsigned int n = std::min(block_frames, total_frames - f);
+        a.add_interleaved(samples.data() + static_cast<size_t>(f) * channels, n, channels, kRate);
+    }
+    return a.finish();
+}
+
+} // namespace
+
+TEST_CASE("the chunked analyser gives silence when nothing or only silence arrives") {
+    ChunkedKeyAnalyser nothing;
+    CHECK(nothing.empty());
+    CHECK(nothing.finish() == KeyFinder::SILENCE);
+    CHECK(nothing.chroma().empty());
+
+    ChunkedKeyAnalyser zeros;
+    const std::vector<float> s(static_cast<size_t>(kRate) * 5 * 2, 0.0f);
+    CHECK(run_analyser(zeros, s, 2, 4096) == KeyFinder::SILENCE);
+    CHECK_FALSE(zeros.empty());
+}
+
+TEST_CASE("the chunked analyser cuts 10 s chunks whatever the decoder's block size") {
+    // 30 s of stereo: three full chunks. The analyser must equal feeding
+    // libkeyfinder 10 s chunks directly, bit for bit, for any block size,
+    // including blocks that straddle a chunk boundary.
+    const std::vector<float> s = track(kKeys[4], 2);   // A minor
+    const Analysis reference = analyse(s, 2, 10 * kRate);
+    for (unsigned int block : { 777u, 4096u, 10 * kRate, 25 * kRate }) {
+        CAPTURE(block);
+        ChunkedKeyAnalyser a;
+        CHECK(run_analyser(a, s, 2, block) == reference.key);
+        CHECK(a.chroma() == reference.chroma);
+    }
+    CHECK(reference.key == KeyFinder::A_MINOR);
+}
+
+TEST_CASE("the chunked analyser handles a track shorter than one chunk and a partial last chunk") {
+    // 12 s: one full chunk plus 2 s; and 6 s: one partial chunk, which is
+    // exactly whole-track analysis.
+    const std::vector<float> twelve = test_synth::cadence(7, false, kRate, 2);       // G major, 12 s
+    ChunkedKeyAnalyser a;
+    CHECK(run_analyser(a, twelve, 2, 4096) == KeyFinder::G_MAJOR);
+
+    const std::vector<float> six = test_synth::cadence(7, false, kRate, 2, 1.5, 1);  // 6 s
+    ChunkedKeyAnalyser b;
+    const KeyFinder::key_t key = run_analyser(b, six, 2, 4096);
+    const Analysis whole = analyse(six, 2, static_cast<unsigned int>(six.size() / 2));
+    CHECK(key == whole.key);
+    CHECK(b.chroma() == whole.chroma);
+}
+
+TEST_CASE("the chunked analyser fails a track with no channels or no frame rate") {
+    // The batch worker counts an exception as a failed track; silence would
+    // be written to the tag instead (HANDOFF.md 3.5).
+    const std::vector<float> s(4096 * 2, 0.0f);
+    ChunkedKeyAnalyser no_channels;
+    CHECK_THROWS_AS(no_channels.add_interleaved(s.data(), 4096, 0, kRate), KeyFinder::Exception);
+    ChunkedKeyAnalyser no_rate;
+    CHECK_THROWS_AS(no_rate.add_interleaved(s.data(), 4096, 2, 0), KeyFinder::Exception);
+}
+
+TEST_CASE("the chunked analyser reads a block with another channel count within its bounds") {
+    // Starts stereo, continues mono. Both channels carry the same signal, so
+    // the mono mix of a stereo frame equals the mono sample exactly and the
+    // result must equal an all-stereo run bit for bit. Indexing the mono
+    // blocks by the first block's two channels would read past their end.
+    const std::vector<float> stereo = track(kKeys[1], 2);   // G major, 30 s
+    ChunkedKeyAnalyser all_stereo;
+    const KeyFinder::key_t reference = run_analyser(all_stereo, stereo, 2, 4096);
+
+    ChunkedKeyAnalyser mixed;
+    const auto total_frames = static_cast<unsigned int>(stereo.size() / 2);
+    mixed.add_interleaved(stereo.data(), 4096, 2, kRate);
+    std::vector<float> mono;
+    for (unsigned int f = 4096; f < total_frames; ++f) mono.push_back(stereo[static_cast<size_t>(f) * 2]);
+    for (size_t f = 0; f < mono.size(); f += 4096) {
+        const auto n = static_cast<unsigned int>((std::min)(size_t{4096}, mono.size() - f));
+        mixed.add_interleaved(mono.data() + f, n, 1, kRate);
+    }
+    CHECK(mixed.finish() == reference);
+    CHECK(mixed.chroma() == all_stereo.chroma());
+    CHECK(reference == KeyFinder::G_MAJOR);
 }

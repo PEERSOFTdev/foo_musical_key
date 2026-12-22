@@ -1,9 +1,10 @@
 #include "stdafx.h"
 #include "key_detector.h"
 #include <helpers/input_helpers.h>
-#include "core/pcm_collector.h"
+#include "core/chunked_analyser.h"
 
-// Shared helper: decode PCM from a track, collect it (core::PcmCollector) and
+// Shared helper: decode PCM from a track, analyse it in chunks as it arrives
+// (core::ChunkedKeyAnalyser, so memory does not grow with the track) and
 // return the detected key. Returns KeyFinder::SILENCE if the track yields no
 // data; decode and libkeyfinder errors propagate as exceptions to the caller.
 // Pass status != nullptr to report secondary (per-sample) progress.
@@ -19,7 +20,7 @@ static KeyFinder::key_t decode_and_analyse(
     input_helper decoder;
     decoder.open(nullptr, track, input_flag_simpledecode, abort);
 
-    foo_musical_key::core::PcmCollector collector;
+    foo_musical_key::core::ChunkedKeyAnalyser analyser;
     audio_chunk_impl_temporary chunk;
 
     unsigned int total_samples   = 0;
@@ -30,17 +31,17 @@ static KeyFinder::key_t decode_and_analyse(
         const t_uint32 channels = static_cast<t_uint32>(chunk.get_channels());
         const t_uint32 rate     = static_cast<t_uint32>(chunk.get_srate());
 
-        if (collector.empty())
+        if (analyser.empty())
             total_samples = static_cast<unsigned int>(track_length * rate * channels);
 
-        collector.add_interleaved(chunk.get_data(), frames, channels, rate);
+        analyser.add_interleaved(chunk.get_data(), frames, channels, rate);
 
         samples_decoded += frames * channels;
         if (status && total_samples > 0)
             status->set_progress_secondary(samples_decoded, total_samples);
     }
 
-    return collector.key();
+    return analyser.finish();
 }
 
 KeyFinder::key_t detect_key(

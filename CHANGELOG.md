@@ -6,6 +6,9 @@ new version's section, so write notes here as changes are made, in user terms.
 
 ## [Unreleased]
 
+Improvements:
+* Key detection needs much less memory: tracks are analysed in 10-second pieces as they are decoded, instead of holding the whole decoded track in memory. For a 10-minute track, foobar2000 now peaks at about 65 MB instead of over 2 GB, and detection is faster.
+
 ## [1.2.1] - 2026-12-14
 
 Fixes:
