@@ -122,8 +122,20 @@ process, so they include foobar2000 itself:
 
 v1.2.1 needed far more than the two copies estimated above (3.14): the
 10-minute track is 423 MB as `double`, and the peak was about 5.5 times
-that, which matches the 2–3 GB users reported. The measuring script was a
-one-off in the session's scratchpad, not in the repository.
+that, which matches the 2–3 GB users reported.
+
+The measurement is now `scripts/fb2k-memory-test.ps1` (it was a one-off
+script first). It fails if the peak private memory exceeds 100 MB, so a
+return to whole-track buffering cannot pass. Its first run, 2026-12-22, with
+the v1.2.1 DLLs as `-BaselineDir`, repeated the figures above: x64 65 MB
+working set and 25 MB private against 2,249 and 2,315 MB; x86 50 and 19
+against 1,558 and 1,568 MB; and newly 1.6.20 (x86) 39 and 19 against 1,548
+and 1,567 MB. Every run detected C. A 30-minute track (the script's
+limit, to stay inside the self-test's 120 s detection watchdog) on x86
+peaked at 51 MB and 21 MB in 4.5 s: memory does not grow with length. A
+baseline that cannot be measured (missing, or an old build running out of
+memory on a long track) is reported as a warning and does not fail the run;
+the code review found that it first did.
 
 Keys on real tracks match the old whole-track path: 134 of 134 tracks of the
 user's sample (3.15, 6.2).
@@ -525,7 +537,7 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
    the focus fix (3.12).)
 3. Streaming chromagram to cut memory: the detector streams, and peak memory
    in foobar2000 fell from 2.2 GB to 65 MB on a 10-minute track (3.5).
-   Keys match the whole-track path on the user's sample (6.2). Before a
-   release: move the one-off memory measurement into `scripts/`. Then retry
+   Keys match the whole-track path on the user's sample (6.2), and
+   `fb2k-memory-test.ps1` guards the memory figure. Next: release it, then retry
    parallel analysis (3.4, 6.1).
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

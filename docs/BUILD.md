@@ -143,6 +143,15 @@ pwsh -NoProfile -File .\scripts\fb2k-compare-test.ps1 -MusicDir D:\Music -Limit 
 
 Has the component's self-test (`FMK_SELFTEST_COMPARE_DIR`) decode every file below the folder that foobar2000 can play, first subsong only, and analyse it both whole-track (the detector up to v1.2.1) and in 10-second chunks (the detector now); see `HANDOFF.md` 6.2. No tags are written. It prints how many keys agree, the chroma distances, each key's margin over the runner-up (a small margin is a near-tie), and every file whose keys differ; all results go to `..\fb2k-test\musical-key\compare-results.tsv`. The whole-track side holds the track in memory as v1.2.1 did, so it is capped by sample count: `-MaxWholeMinutes` in minutes of 44.1 kHz stereo (default 10 on x64, 5 on x86), which a hi-res or multichannel track reaches sooner; longer tracks get only the chunked side, as do tracks whose channel count changes partway, which the whole-track path would misread. It runs on x64 unless `-Target x86` is given. Files whose data is only in the cloud (OneDrive Files On-Demand) are left out and counted, so nothing is downloaded; symbolic links and junctions are not followed. Folders that cannot be read (no access, or a path too long for Windows) are listed with their Windows error, and the run ends "COMPLETED WITH WARNINGS". A run that analyses no file fails. Same precautions as above; foobar2000 and its progress window stay open, minimised, for the whole run.
 
+## Measuring detection's peak memory
+
+```powershell
+pwsh -NoProfile -File .\scripts\fb2k-memory-test.ps1                                   # x64, x86 and 1.6.20, 10-minute track
+pwsh -NoProfile -File .\scripts\fb2k-memory-test.ps1 -Target x64 -BaselineDir C:\temp\v1.2.1  # also measure an older build
+```
+
+Writes one 10-minute 44.1 kHz stereo C major cadence (`-Minutes` changes the length, up to 30, which stays inside the self-test's 120-second detection limit), runs "Detect key" on it in each throwaway foobar2000 through the self-test, and reads the peak working set and peak private memory of the whole foobar2000 process after it exits. It fails if the key is not C or the peak private memory exceeds `-MaxPrivateMB` (default 100 MB; the streaming detector needs about 20 MB, foobar2000 included). `-BaselineDir` is a folder laid out like an unzipped `.fb2k-component` (`foo_musical_key.dll` for x86, `x64\foo_musical_key.dll` for x64); that build is measured too and its ratio printed, without a threshold; if it cannot be measured, that is a warning, not a failure. Same precautions as above.
+
 ## Checking the manual dialog's focus
 
 ```powershell
