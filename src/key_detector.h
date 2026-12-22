@@ -3,22 +3,34 @@
 #include <keyfinder/audiodata.h>
 #include <keyfinder/constants.h>
 #include "core/key_comparison.h"
+#include <vector>
 
-// Decodes the full audio content of the given track and returns the detected key.
-// Returns KeyFinder::SILENCE when the track yields no tonal content; decode
-// and libkeyfinder errors propagate as exceptions (the batch counts them as
-// failed tracks).
-// Updates threaded_process_status secondary progress bar during decode.
-KeyFinder::key_t detect_key(
-    metadb_handle_ptr                track,
-    threaded_process_status&         status,
-    abort_callback&                  abort);
+// The outcome of one track in detect_keys().
+struct TrackKey {
+    KeyFinder::key_t key    = KeyFinder::SILENCE;  // SILENCE: no tonal content
+    bool             failed = false;               // decode or libkeyfinder error
+    double           seconds = 0.0;                // time to decode and analyse it
+};
 
-// Same as detect_key() but without secondary progress updates.
-// Used internally when progress display is not available.
-KeyFinder::key_t detect_key_noui(
-    metadb_handle_ptr                track,
-    abort_callback&                  abort);
+// How many tracks detect_keys() should analyse at once: one per logical core
+// (pfc::getOptimalWorkerThreadCount()), at most 32 on x64 and 16 on x86
+// (memory per worker), or 1 if any track's input says that
+// parallel reads are slow for it (input_entry::flag_parallel_reads_slow, an
+// optical drive for example).
+unsigned default_workers(const std::vector<metadb_handle_ptr>& tracks);
+
+// Detects the key of every track, `workers` at a time (HANDOFF.md 3.16).
+// With 1 worker or 1 track it runs on the calling thread, with per-track
+// secondary progress, as before; otherwise worker threads at below-normal
+// priority decode and analyse while the calling thread updates `status`
+// (overall progress, the track last started). Per-track errors are recorded
+// in the result, not thrown; an abort is rethrown after every worker has
+// stopped. Call from a threaded_process worker.
+std::vector<TrackKey> detect_keys(
+    const std::vector<metadb_handle_ptr>& tracks,
+    unsigned                              workers,
+    threaded_process_status&              status,
+    abort_callback&                       abort);
 
 // Self-test only (HANDOFF.md 6.2): decodes the first subsong of `path` once,
 // as detect_key() does, and analyses it both whole-track (v1.2.1's path,

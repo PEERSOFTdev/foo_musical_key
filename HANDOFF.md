@@ -13,7 +13,7 @@ Last updated: 2026-12-13.
   on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 45 doctest unit test cases (498 assertions) over `src/core/`, including
+- 51 doctest unit test cases (731 assertions) over `src/core/`, including
   whole-track libkeyfinder detection of generated audio and its comparison
   with chunked analysis (3.14), run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
@@ -83,8 +83,10 @@ Recorded in `docs/TODO.md` (v1.2.0 work): analysis of in-memory tracks is
 memory-bandwidth bound. A standalone harness scaled near-linearly for small
 footprints (8×180 s mono) but not for realistic ones (8×300 s stereo:
 2 threads ×2.10, 4 ×1.28, 8 ×1.14 against sequential). The same note claims
-decoding must run on the `threaded_process` thread; that claim is unverified,
-see 6.1.
+decoding must run on the `threaded_process` thread; the SDK shows otherwise
+(6.1). Since the detector streams (3.5), each worker holds only one chunk,
+so the bandwidth limit measured then no longer applies as it did; what the
+libraries allow is in 3.16.
 
 ### 3.5 Memory use came from whole-track buffering; the detector now streams
 
@@ -476,7 +478,103 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
   margin moved by more than 0.0000048 between the two analyses, so even the
   closest near-tie kept its key. The run took about 4 minutes.
 
+### 3.16 Parallel analysis: what the libraries allow (read 2026-12-22)
+
+- foobar2000: decoding from our own threads is allowed (6.1). Per decoder
+  instance one thread at a time; tracks whose input reports
+  `flag_parallel_reads_slow` should stay sequential.
+- libkeyfinder 2.2.8 keeps all per-track state in `Workspace` (the low-pass
+  filter's buffer, the FFT adapter, the chromagram); the shared objects from
+  its factories (low-pass filter, chroma transform, temporal window) are
+  const after construction and built under a mutex. One analyser per thread
+  is therefore safe, apart from FFTW below.
+- FFTW race: libkeyfinder creates its FFTW plans under its own
+  `fftwPlanMutex` (`fftadapter.cpp`) but calls `fftw_destroy_plan` without
+  it (lines 51 and 123), and FFTW guarantees only `fftw_execute` to be
+  thread-safe. One worker finishing a track while another starts one could
+  corrupt FFTW's planner: rare, and no test would reliably catch it. Fix
+  without patching libkeyfinder: FFTW 3.3.10's
+  `fftw_make_planner_thread_safe()` (`threads/api.c`) installs hooks that
+  serialise both planning and `fftw_destroy_plan` (`api/apiplan.c`); it
+  needs the vcpkg feature `fftw3[threads]`, which the port builds into the
+  same library (`WITH_COMBINED_THREADS`). Plans use `FFTW_ESTIMATE` and are
+  made once per track, so the lock costs nothing measurable.
+- Memory: about 3.5 MB of samples per chunk per worker (3.5), so 8 workers
+  stay far below what one whole track needed before.
+
+Implemented 2026-12-22 (unreleased): `detect_keys()` in
+`src/key_detector.cpp` over `core::run_pool` (`src/core/work_pool.h`), with
+`core::make_fftw_thread_safe()` (`src/core/fftw_threads.h`, vcpkg
+`fftw3[threads]`) called by an `initquit` at start-up, before any analyser
+exists. Workers run at below-normal priority and write only their own
+result slot; any exception from a track, of whatever type, fails that track
+only. The `threaded_process` thread alone updates the dialog, checks for an
+abort and, afterwards, handles the results in order (hints, counts). One
+worker per logical core (`pfc::getOptimalWorkerThreadCount()`, 24 on the
+test machine), at most 32 on x64 and 16 on x86, or 1 if any track's input
+reports `flag_parallel_reads_slow`; a single track or a single worker keeps
+the old sequential path with its secondary progress. No thread-count
+setting yet.
+
+The code review of the first version found four faults, fixed before any
+commit: the FFTW switch ran only when a parallel batch started, so a
+one-track batch already inside the planner could race with it; the worker
+count had no ceiling (a 64-thread CPU in 32-bit foobar2000); workers called
+`CoInitializeEx` although foobar2000's own `threaded_process` thread does
+not initialise COM (measured: `CoGetApartmentType` there gives the implicit
+multithreaded apartment, so bare worker threads now match it); and an
+exception not derived from `std::exception` would have ended the whole
+batch instead of failing one track.
+
+Evidence, 2026-12-22, `scripts/fb2k-parallel-test.ps1`
+(`FMK_SELFTEST_TIME_DIR`, the same `detect_keys()`, analysis time only):
+
+- Unit tests: the pool runs each index once for 0 to 100 workers, stops,
+  joins and rethrows when the progress callback (an abort) or a task throws;
+  16 cadences on 8 threads, with analysers made and destroyed while others
+  run, give the sequential keys.
+- x64, the user's sample without its two megamixes (134 tracks), one series
+  in one run: 1 worker 85.1 s, 2 workers 50.6 s (1.7 times as fast), 4 27.6 s
+  (3.1), 8 16.0 s (5.3), 12 13.4 s (6.4), 16 13.1 s (6.5), 24 11.8 s (7.2),
+  1 again 84.6 s, so the file cache gains nothing. Peak private memory
+  26 MB with 1 worker, 126 MB with 8, 306 MB with 24. Every run gave the
+  same 134 keys.
+- x64, the whole sample (136 tracks): 1 worker 95.8 to 97.0 s; from 8 workers
+  on it stays at 18 to 20 s, because one 77-minute megamix alone takes
+  12 s (per-track times in the report) and a track cannot be split. The
+  single run of the reduced folder that took 95 s, against 83 to 85 s in
+  three others, shows that timings vary by up to 15 % between runs here.
+- x86 and 1.6.20 (x86), whole sample: 106.2 and 109.2 s with 1 worker,
+  20.2 and 20.4 s with 24 (5.3 times as fast), 214 MB peak; same keys.
+- The 8 WMA files from the user's OneDrive folder: same keys with 1 and 8
+  workers, no failures.
+- `fb2k-detect-test.ps1` (the real command, 4 tracks in parallel) and
+  `fb2k-memory-test.ps1` pass on 2.26.3 x64, x86 and 1.6.20.
+- After the review fixes, x64, whole sample: 1 worker 217.8 s, 24 workers
+  29.6 s (7.4 times as fast), same keys, 326 MB. Every MP3 took about 2.2
+  times as long as earlier the same day (the megamix 22 to 27 s against
+  12 to 13.5 s), also a fresh copy of it, and also with the start-up FFTW
+  hook taken out again (A/B build: 25 s), while the generated 10-minute WAV
+  of `fb2k-memory-test.ps1` took exactly as long as before (1.7 s). So the
+  machine itself had slowed (the user's mini PC with a mobile CPU, Ryzen AI
+  9 HX 370, 12 cores and 24 threads, Balanced power plan; heat or power
+  management, not the code). Compare timings only within
+  one series of one run.
+
+Abort, checked by the user with NVDA on 2026-12-22 in the throwaway x64
+2.26.3 install (the committed build, 24 workers, the 136 sample tracks):
+"Detect key" aborted a few seconds in closed at once, with no message, and
+no key was stored for the first tracks. The dialog closes only after
+`run()` returns, which `run_pool` allows only once every worker has been
+joined, so the quick close also shows that the workers stopped promptly;
+foobar2000 then closed cleanly (no `profile\running` left).
+
+Not verified in foobar2000: a drive whose input reports
+`flag_parallel_reads_slow`.
+
 ## 4. Not verified
+
+- Tracks on a drive whose input reports `flag_parallel_reads_slow` (3.16).
 
 - Automatic tag writing to files (option "write tags automatically") after
   the `src/core` refactor; everything else of the foobar2000 glue is checked
@@ -503,9 +601,15 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
 ## 6. Open questions
 
 - **6.1** Is decoding (`input_helper`) safe from our own worker threads, as
-  opposed to the `threaded_process` thread? The v1.2.0 note says no; the SDK
-  is generally believed to allow it for non-main-thread services. Needs a
-  source or a test before parallel analysis is retried.
+  opposed to the `threaded_process` thread? *Answered by the SDK, 2026-12-22:
+  yes.* Its own sample `foo_sample/ui_and_threads.cpp` opens and runs an
+  `input_decoder` inside `fb2k::splitTask`, a plain worker thread, and
+  `input_entry::flag_parallel_reads_slow` ("multi-CPU optimizations should
+  not be used", `input.h`) exists only because decoding several files at once
+  is expected; `input_entry::g_are_parallel_reads_slow(path)` asks for it.
+  The v1.2.0 claim that decoders "serialised inside fb2k's subsystem"
+  (commit a7bada2) was never measured. Still open: how far parallel decoding
+  scales in practice, which the next measurement answers (3.16).
 - **6.2** *Answered 2026-12-22:* does a streaming (chunked) chromagram give
   the same key as `keyOfAudio()` on the whole track? Yes, in practice. It
   cannot be bit-identical, because libkeyfinder's low-pass filter restarts at
@@ -538,6 +642,12 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
 3. Streaming chromagram to cut memory: the detector streams, and peak memory
    in foobar2000 fell from 2.2 GB to 65 MB on a 10-minute track (3.5).
    Keys match the whole-track path on the user's sample (6.2), and
-   `fb2k-memory-test.ps1` guards the memory figure. Next: release it, then retry
-   parallel analysis (3.4, 6.1).
+   `fb2k-memory-test.ps1` guards the memory figure. Not released yet: the
+   user collects more improvements for the next version first.
+   Parallel analysis (bead fmk-6sc) is implemented and measured (3.16):
+   7 times as fast on 24 cores, same keys; aborting works (user check).
+   Decided by the user 2026-12-22: the thread-count option comes back in
+   the preferences ("Automatic" or 1 up to the number of logical cores),
+   and that number replaces the fixed caps of 32 (x64) and 16 (x86), so
+   every user can try as many workers as their machine has threads.
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

@@ -71,6 +71,12 @@
     <ClInclude Include="src\core\key_comparison.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\core\fftw_threads.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\work_pool.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\core\chunked_analyser.h">
       <Filter>Header Files</Filter>
     </ClInclude>

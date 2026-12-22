@@ -37,7 +37,7 @@ void key_detection_thread::start(HWND parent) {
 }
 
 // ---------------------------------------------------------------------------
-// run() — sequential analysis
+// run() — analysis, several tracks at once
 // ---------------------------------------------------------------------------
 void key_detection_thread::run(threaded_process_status& status, abort_callback& abort) {
     const t_size total      = m_tracks.get_count();
@@ -66,35 +66,31 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
         }
     }
 
-    // ---- Sequential analysis ----
-    // Audio decode must run on the threaded_process thread (foobar2000 I/O is not
-    // safe from raw std::threads), and parallel analysis of in-memory tracks is
-    // memory-bandwidth bound rather than CPU bound (see docs/TODO.md), so a single
-    // decode+analyse pass per track is the fastest reliable option.
+    // ---- Analysis ----
+    // Several tracks at once (detect_keys, HANDOFF.md 3.16): foobar2000 allows
+    // decoding from our own threads (6.1), and each streaming analyser holds
+    // only one chunk, so the work is CPU bound. The results are handled here,
+    // on this thread only, in the batch's order.
+    std::vector<metadb_handle_ptr> to_analyse;
+    std::vector<t_size>            index;   // position of each in m_tracks
     for (t_size i = 0; i < total; ++i) {
-        abort.check();
-        if (skip_flags[i]) { status.set_progress(i + 1, total); continue; }
+        if (skip_flags[i]) continue;
+        to_analyse.push_back(m_tracks[i]);
+        index.push_back(i);
+    }
+    const std::vector<TrackKey> keys =
+        detect_keys(to_analyse, default_workers(to_analyse), status, abort);
 
-        metadb_handle_ptr track = m_tracks[i];
-        status.set_item_path(track->get_path());
-        status.set_progress(i, total);
-        status.set_progress_secondary(0, 1);
-
-        KeyFinder::key_t key = KeyFinder::SILENCE;
-        try {
-            key = detect_key(track, status, abort);
-        }
-        catch (const foobar2000_io::exception_aborted&) { throw; }
-        catch (const std::exception&) { ++m_error_count; status.set_progress(i + 1, total); continue; }
-
-        status.set_progress(i + 1, total);
-        if (key == KeyFinder::SILENCE) { ++m_silence_count; continue; }
+    for (size_t n = 0; n < keys.size(); ++n) {
+        if (keys[n].failed) { ++m_error_count; continue; }
+        if (keys[n].key == KeyFinder::SILENCE) { ++m_silence_count; continue; }
 
         const std::string key_str =
-            foo_musical_key::core::resolve_key_string(key, notation, custom_codes);
-        m_key_strings.set_item(i, key_str.c_str());
+            foo_musical_key::core::resolve_key_string(keys[n].key, notation, custom_codes);
+        m_key_strings.set_item(index[n], key_str.c_str());
         ++m_detected;
 
+        const metadb_handle_ptr& track = to_analyse[n];
         file_info_impl info;
         if (track->get_info(info)) {
             info.meta_set(tag_name, key_str.c_str());

@@ -152,6 +152,15 @@ pwsh -NoProfile -File .\scripts\fb2k-memory-test.ps1 -Target x64 -BaselineDir C:
 
 Writes one 10-minute 44.1 kHz stereo C major cadence (`-Minutes` changes the length, up to 30, which stays inside the self-test's 120-second detection limit), runs "Detect key" on it in each throwaway foobar2000 through the self-test, and reads the peak working set and peak private memory of the whole foobar2000 process after it exits. It fails if the key is not C or the peak private memory exceeds `-MaxPrivateMB` (default 100 MB; the streaming detector needs about 20 MB, foobar2000 included). `-BaselineDir` is a folder laid out like an unzipped `.fb2k-component` (`foo_musical_key.dll` for x86, `x64\foo_musical_key.dll` for x64); that build is measured too and its ratio printed, without a threshold; if it cannot be measured, that is a warning, not a failure. Same precautions as above.
 
+## Timing parallel detection
+
+```powershell
+pwsh -NoProfile -File .\scripts\fb2k-parallel-test.ps1                            # music_sample, 1,2,4,8,1 workers
+pwsh -NoProfile -File .\scripts\fb2k-parallel-test.ps1 -Target x86 -Workers 1,24  # another target and counts
+```
+
+Has the component's self-test (`FMK_SELFTEST_TIME_DIR`) run the detection code of "Detect key" on every playable file below `-MusicDir` (default: the user's `music_sample` folder, which Git ignores), first subsong only, once per count in `-Workers`, and time the analysis alone. No tags are written. Each run prints the tracks, the time, the speed-up against the first run, the peak private memory and how many keys differ from the first run, which must be none; per-track keys and times go to `..\fb2k-test\musical-key\parallel-run<n>-<count>workers.tsv`. Start and end the list with 1, so the difference shows what the file cache alone gains. Every run loads all cores for its duration (the workers run at below-normal priority). Same precautions as above.
+
 ## Checking the manual dialog's focus
 
 ```powershell

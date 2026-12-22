@@ -115,6 +115,7 @@
     <ClCompile Include="test_key_mapping.cpp" />
     <ClCompile Include="test_pcm_collector.cpp" />
     <ClCompile Include="test_streaming.cpp" />
+    <ClCompile Include="test_work_pool.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="synth.h" />

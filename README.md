@@ -8,7 +8,7 @@ The component adds a **Musical Key Analyser** context-menu group and ships as a 
 
 - Detect musical keys automatically for one or many selected tracks (libkeyfinder).
 - Detect the key of a single track manually by playing notes on your keyboard (MIDI out, Windows default GS synth).
-- Run automatic analysis in a background worker with foobar2000 progress UI.
+- Run automatic analysis in a background worker with foobar2000 progress UI, one track per processor core at once, with little memory per track.
 - Write detected keys to foobar2000's metadata DB without touching the file.
 - Write the key tag from the DB into the audio file on disk (separate action or automatic after detection).
 - Choose one of five output notations:

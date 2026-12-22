@@ -15,10 +15,10 @@ Provide a native foobar2000 component that:
 ```text
 Context menu
   ├── key_detection_thread       (automatic, DB + optional file write)
-  │     -> detect_key() / detect_key_noui()
+  │     -> detect_keys()  (several tracks at once, core::run_pool)
   │         -> foobar2000 input decoder
-  │         -> PCM samples -> KeyFinder::AudioData
-  │         -> libkeyfinder analysis (sequential)
+  │         -> PCM blocks -> core::ChunkedKeyAnalyser
+  │         -> libkeyfinder analysis in 10 s chunks
   │     -> metadb_hint_list_v3 commit
   │     -> file_info_filter_key  (auto-write, if enabled)
   │
@@ -51,28 +51,41 @@ Context menu
 
 If *Skip tracks that already have a key tag* is enabled, a cancellable loop reads the metadb for each selected track before analysis begins. Tracks with a non-empty configured tag field are skipped and counted.
 
-#### Sequential analysis
+#### Analysis, several tracks at once
 
-Per track it:
-1. updates progress text,
-2. calls `detect_key(...)` (with secondary progress bar),
-3. converts the resulting `KeyFinder::key_t` into the configured notation string,
-4. pushes a forced hint into `metadb_hint_list_v3`.
+`detect_keys()` (`src/key_detector.cpp`) decodes and analyses the tracks that
+were not skipped, as many at once as `default_workers()` says: one per
+logical core (`pfc::getOptimalWorkerThreadCount()`), at most 32 on x64 and
+16 on x86, or one if any track's input reports `flag_parallel_reads_slow`.
+Worker threads come from `core::run_pool` (`src/core/work_pool.h`) and run at
+below-normal priority; like foobar2000's own `threaded_process` thread they
+do not initialise COM (both sit in the implicit multithreaded apartment).
+Each writes only its own track's result; any exception from a track fails
+that track only. The
+`threaded_process` thread meanwhile updates the progress (tracks finished, the
+track last started) and checks for an abort, after which no further track is
+started and every worker is joined before the abort propagates. With one
+track or one worker everything runs on the `threaded_process` thread, with
+the per-track secondary progress bar. At component start-up (an `initquit`
+in `src/key_detector.cpp`), before any analyser exists,
+`core::make_fftw_thread_safe()` calls `fftw_make_planner_thread_safe()`,
+because libkeyfinder destroys FFTW plans without a lock (`HANDOFF.md` 3.16).
 
-Analysis is strictly sequential. Parallel analysis of whole in-memory tracks
-was measured to be memory-bandwidth bound rather than CPU bound
-(`HANDOFF.md` 3.4), so a single decode-and-analyse pass per track was the
-fastest reliable option. The earlier statement that decoding must stay on the
-`threaded_process` thread is unverified and kept open as `HANDOFF.md` 6.1.
+Afterwards, on the `threaded_process` thread and in the batch's order, each
+key is converted into the configured notation string and pushed as a forced
+hint into `metadb_hint_list_v3`.
+
+Decoding from our own threads is allowed by the SDK (`HANDOFF.md` 6.1). The
+v1.2.0 attempt at parallel analysis was limited by memory bandwidth because
+whole tracks were held in memory (3.4); with streaming analysis (3.5) it
+scales with the cores: 7 times as fast with 24 workers on 24 logical cores,
+with identical keys (3.16).
 
 `on_done()` commits the hint list (DB write), then optionally calls `metadb_io_v2::update_info_async` to write tags to disk. The full job configuration (tag name, notation, custom codes, skip-existing and auto-write flags) is snapshotted in `start()` on the main thread, because the settings are `cfg_var_legacy` objects that must not be read from the worker thread, and so that one batch uses one configuration.
 
 ### 3. Audio decode and analysis
 
-`src/key_detector.cpp` exposes two entry points over a shared `decode_and_analyse()` helper:
-
-- `detect_key()` — updates secondary progress bar.
-- `detect_key_noui()` — no status updates; used where progress display is unavailable.
+`src/key_detector.cpp` exposes `detect_keys()` (a batch, see above) and `default_workers()`, both over a shared `decode_and_analyse()` helper per track, plus `compare_whole_and_chunked()` for the self-test.
 
 Implementation notes:
 - audio is decoded through foobar2000, so any format foobar2000 can decode is eligible
@@ -152,10 +165,12 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/core/key_mapping.h` | grid-slot, notation-migration and key → tonic mappings |
 | `src/core/chunked_analyser.h` | decoded PCM → 10 s chunks → libkeyfinder → key (used by the detector) |
 | `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key (comparisons) |
+| `src/core/work_pool.h` | worker pool for analysing several tracks at once |
+| `src/core/fftw_threads.h` | makes FFTW's planner thread-safe before parallel analysis |
 | `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
 | `src/self_test.cpp` | test hooks for the throwaway-foobar2000 scripts (`FMK_SELFTEST_*`), inert for users |
-| `scripts/fb2k-*.ps1` | throwaway-foobar2000 checks: load (`fb2k-smoke`), settings (`fb2k-settings-test`), detection (`fb2k-detect-test`), whole-track against chunked detection (`fb2k-compare-test`), peak memory of detection (`fb2k-memory-test`), manual-dialog focus (`fb2k-focus-test`), shared code (`fb2k-common`) |
+| `scripts/fb2k-*.ps1` | throwaway-foobar2000 checks: load (`fb2k-smoke`), settings (`fb2k-settings-test`), detection (`fb2k-detect-test`), whole-track against chunked detection (`fb2k-compare-test`), peak memory of detection (`fb2k-memory-test`), speed of parallel detection (`fb2k-parallel-test`), manual-dialog focus (`fb2k-focus-test`), shared code (`fb2k-common`) |
 | `src/stdafx.*` | precompiled header setup |
 | `src/foo_musical_key.rc` / `src/resource.h` | Windows resource metadata |
 | `foo_musical_key.vcxproj` | main project and vcpkg integration |
@@ -190,7 +205,7 @@ Required by parts of the foobar2000 SDK projects.
 
 ### Available now
 
-- selected-track batch analysis (sequential)
+- selected-track batch analysis, one track per processor core at once
 - by-ear single-track detection via MIDI piano keyboard dialog
 - DB-only metadata update
 - separate write-key-to-file command

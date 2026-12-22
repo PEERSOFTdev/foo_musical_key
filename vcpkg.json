@@ -1,10 +1,11 @@
 {
-  "$comment": "builtin-baseline pins every transitive port; overrides pin the direct and licence-relevant ones explicitly so a baseline bump cannot silently change them.",
+  "$comment": "builtin-baseline pins every transitive port; overrides pin the direct and licence-relevant ones explicitly so a baseline bump cannot silently change them. fftw3[threads] provides fftw_make_planner_thread_safe() for parallel analysis (HANDOFF.md 3.16).",
   "name": "foo-musical-key",
   "version": "1.2.1",
   "builtin-baseline": "d46283cf33cf5de7bd88e12156ce03882be1f179",
   "dependencies": [
     "libkeyfinder",
+    { "name": "fftw3", "features": [ "threads" ] },
     "doctest"
   ],
   "overrides": [

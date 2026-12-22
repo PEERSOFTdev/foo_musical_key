@@ -6,6 +6,7 @@
 #include "manual_key_dialog.h"
 #include "core/custom_codes.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <iterator>
 #include <string>
@@ -45,6 +46,17 @@
 //   default 10 on x64, 5 on x86) and FMK_SELFTEST_COMPARE_LIMIT (stop after
 //   that many files).
 //   scripts\fb2k-compare-test.ps1, HANDOFF.md 6.2.
+// - FMK_SELFTEST_TIME_DIR=<folder>, together with the report: run the
+//   detection code of "Detect key" (detect_keys) on every playable file below
+//   <folder>, first subsong only, without tagging, and time the analysis.
+//   FMK_SELFTEST_TIME_WORKERS=<n> sets the number of tracks analysed at once
+//   (default: what "Detect key" would use). Lines "time_key=<relative path
+//   hex>|<key, -1 if it failed>|<seconds for that track>",
+//   "time_error=<path hex>|<message hex>" for
+//   files that could not be opened, then time_workers, time_cores,
+//   time_tracks, time_failed, time_unopened, time_unreadable_folders,
+//   time_seconds and "time_complete=1|0". scripts\fb2k-parallel-test.ps1,
+//   HANDOFF.md 3.16.
 // - FMK_SELFTEST_OPEN_MANUAL_FILE=<audio file>, together with the report:
 //   open the manual (piano) dialog for that file exactly as the context menu
 //   does, and finish the report only when the dialog is closed
@@ -392,6 +404,114 @@ void start_compare(const std::wstring& report_path, const std::string& report, s
         core_api::get_main_window(), "Comparing whole-track and chunked key detection\u2026");
 }
 
+// Times detect_keys(), the code "Detect key" runs, on every playable file
+// below a folder with a given number of workers (HANDOFF.md 3.16). Keys stay
+// in this report: nothing is tagged, nothing goes into the database. Only
+// the analysis is timed, not the walk and the opening of the files before it.
+class time_run : public threaded_process_callback {
+public:
+    time_run(std::wstring report_path, std::wstring folder, unsigned workers)
+        : m_report_path(std::move(report_path)), m_folder(std::move(folder)), m_workers(workers) {}
+
+    void run(threaded_process_status& status, abort_callback& abort) override {
+        try {
+            // Which COM apartment foobar2000 gives its threaded_process
+            // thread, where decoders ran before parallel analysis: the
+            // workers should match it (HANDOFF.md 3.16).
+            APTTYPE apartment = APTTYPE_CURRENT;
+            APTTYPEQUALIFIER qualifier = APTTYPEQUALIFIER_NONE;
+            const HRESULT apartment_hr = CoGetApartmentType(&apartment, &qualifier);
+            append_report(m_report_path, "time_thread_apartment=" + std::to_string(static_cast<int>(apartment))
+                + "|" + std::to_string(static_cast<int>(qualifier)) + "|" + std::to_string(static_cast<long>(apartment_hr)) + "\n");
+
+            FileWalk walk;
+            list_files(m_folder, walk);
+            std::sort(walk.files.begin(), walk.files.end());
+            std::vector<metadb_handle_ptr> tracks;
+            std::vector<std::string>       names;
+            std::string lines;
+            size_t unopened = 0;
+            for (const std::wstring& file : walk.files) {
+                abort.check();
+                pfc::string8 canonical;
+                filesystem::g_get_canonical_path(utf8(file).c_str(), canonical);
+                if (!input_entry::g_is_supported_path(canonical)) continue;
+                const std::string relative = utf8(file.substr(m_folder.size() + 1));
+                try {
+                    // The first subsong as the input numbers it (cue sheets
+                    // count from 1), as in the comparison mode.
+                    service_ptr_t<input_info_reader> reader;
+                    input_entry::g_open_for_info_read(reader, nullptr, canonical, abort);
+                    if (reader->get_subsong_count() == 0) throw pfc::exception("no subsongs");
+                    metadb_handle_ptr handle;
+                    metadb::get()->handle_create(handle, make_playable_location(canonical, reader->get_subsong(0)));
+                    tracks.push_back(handle);
+                    names.push_back(relative);
+                } catch (const foobar2000_io::exception_aborted&) {
+                    throw;
+                } catch (const std::exception& e) {
+                    lines += "time_error=" + hex(relative) + "|" + hex(e.what()) + "\n";
+                    ++unopened;
+                }
+            }
+            const unsigned workers = m_workers != 0 ? m_workers : default_workers(tracks);
+            const auto start = std::chrono::steady_clock::now();
+            const std::vector<TrackKey> keys = detect_keys(tracks, workers, status, abort);
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            size_t failed = 0;
+            for (size_t i = 0; i < keys.size(); ++i) {
+                if (keys[i].failed) ++failed;
+                lines += "time_key=" + hex(names[i]) + "|" + (keys[i].failed ? std::string("-1") : std::to_string(keys[i].key))
+                       + "|" + number(keys[i].seconds) + "\n";
+            }
+            m_summary = lines
+                      + "time_workers=" + std::to_string(workers) + "\n"
+                      + "time_cores=" + std::to_string(pfc::getOptimalWorkerThreadCount()) + "\n"
+                      + "time_tracks=" + std::to_string(keys.size()) + "\n"
+                      + "time_failed=" + std::to_string(failed) + "\n"
+                      + "time_unopened=" + std::to_string(unopened) + "\n"
+                      + "time_unreadable_folders=" + std::to_string(walk.unreadable.size()) + "\n"
+                      + "time_seconds=" + number(seconds) + "\n"
+                      + "time_complete=1\n";
+        } catch (const foobar2000_io::exception_aborted&) {
+            m_summary = "time_complete=0\ntime_failure=" + hex("aborted") + "\n";
+        } catch (const std::exception& e) {
+            m_summary = "time_complete=0\ntime_failure=" + hex(e.what()) + "\n";
+        }
+    }
+
+    void on_done(HWND, bool) override {
+        append_report(m_report_path, m_summary + "report_complete=1\n");
+        standard_commands::main_exit();
+    }
+
+private:
+    const std::wstring m_report_path;
+    const std::wstring m_folder;
+    const unsigned     m_workers;
+    std::string        m_summary = "time_complete=0\ntime_failure=" + hex("no result") + "\n";
+};
+
+void start_time(const std::wstring& report_path, const std::string& report, std::wstring folder) {
+    while (!folder.empty() && (folder.back() == L'\\' || folder.back() == L'/')) folder.pop_back();
+    const DWORD attributes = GetFileAttributesW(folder.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        finish(report_path, report + "time_complete=0\ntime_failure=" + hex("folder not found") + "\n");
+        return;
+    }
+    const std::wstring workers_text = environment_value(L"FMK_SELFTEST_TIME_WORKERS");
+    const unsigned workers = workers_text.empty() ? 0u : static_cast<unsigned>(_wtoi(workers_text.c_str()));
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, report_path.c_str(), L"wb") == 0 && file) {
+        fwrite(report.data(), 1, report.size(), file);
+        fclose(file);
+    }
+    threaded_process::g_run_modeless(
+        fb2k::service_new<time_run>(report_path, std::move(folder), workers),
+        threaded_process::flag_show_abort | threaded_process::flag_show_progress_dual | threaded_process::flag_show_item,
+        core_api::get_main_window(), "Timing key detection\u2026");
+}
+
 void run_self_test(const std::wstring& report_path) {
     using namespace foo_musical_key;
     if (environment_value(L"FMK_SELFTEST_SET_SETTINGS") == L"1") {
@@ -410,6 +530,12 @@ void run_self_test(const std::wstring& report_path) {
     report += "skip_existing=" + std::to_string(cfg_skip_existing.get()) + "\n";
     report += "auto_write=" + std::to_string(cfg_auto_write.get()) + "\n";
     report += "custom_codes_hex=" + hex(cfg_custom_codes.get().get_ptr()) + "\n";
+
+    const std::wstring time_dir = environment_value(L"FMK_SELFTEST_TIME_DIR");
+    if (!time_dir.empty()) {
+        start_time(report_path, report, time_dir);
+        return;
+    }
 
     const std::wstring compare_dir = environment_value(L"FMK_SELFTEST_COMPARE_DIR");
     if (!compare_dir.empty()) {

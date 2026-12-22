@@ -36,7 +36,7 @@ param(
 )
 
 # Update together with the tests; the script fails on any other count.
-$ExpectedTestCases = 45
+$ExpectedTestCases = 51
 
 $ErrorActionPreference = 'Stop'
 # Localised compiler messages (e.g. Czech) are garbled in the legacy console code
