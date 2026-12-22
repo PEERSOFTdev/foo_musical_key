@@ -14,6 +14,18 @@
 using foo_musical_key::core::run_pool;
 using namespace std::chrono_literals;
 
+TEST_CASE("resolve_worker_count: the default is every logical processor, a count is capped there") {
+    using foo_musical_key::core::resolve_worker_count;
+    CHECK(resolve_worker_count(0, 24) == 24);
+    CHECK(resolve_worker_count(-5, 24) == 24);   // a damaged setting counts as the default
+    CHECK(resolve_worker_count(1, 24) == 1);
+    CHECK(resolve_worker_count(8, 24) == 8);
+    CHECK(resolve_worker_count(24, 24) == 24);
+    CHECK(resolve_worker_count(64, 24) == 24);   // moved from a bigger machine
+    CHECK(resolve_worker_count(0, 0) == 1);      // hardware_concurrency() may report 0
+    CHECK(resolve_worker_count(3, 0) == 1);
+}
+
 TEST_CASE("run_pool runs every index exactly once, whatever the worker count") {
     for (unsigned workers : {0u, 1u, 3u, 8u, 100u}) {
         CAPTURE(workers);
@@ -87,7 +99,7 @@ TEST_CASE("libkeyfinder analysers on eight threads at once give the sequential k
         for (const Case& c : cases) tracks.push_back(test_synth::cadence(c.tonic, c.minor, 44100, 1, 1.5, 3));
 
     auto analyse = [&](size_t i) {
-        foo_musical_key::core::ChunkedKeyAnalyser a(1);   // 1 s chunks: many per track
+        foo_musical_key::core::ChunkedKeyAnalyser a(44100);   // 1 s chunks: many per track
         const std::vector<float>& s = tracks[i];
         for (size_t f = 0; f < s.size(); f += 4096)
             a.add_interleaved(s.data() + f, static_cast<unsigned>((std::min)(size_t{4096}, s.size() - f)), 1, 44100);

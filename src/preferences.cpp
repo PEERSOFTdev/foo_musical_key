@@ -8,7 +8,9 @@
 #include <SDK/cfg_var.h>
 #include <SDK/configStore.h>
 #include <SDK/coreDarkMode.h>
+#include <algorithm>
 #include <climits>
+#include <string>
 
 // Defined in the SDK library (cfg_var.cpp) but declared in no SDK header; the
 // SDK's own cfg_var_legacy.cpp declares it the same way. It gives the name
@@ -26,6 +28,7 @@ namespace foo_musical_key {
     cfg_int    cfg_skip_existing(guid_cfg_skip_existing,  0);
     cfg_int    cfg_auto_write(guid_cfg_auto_write,        0);
     cfg_string cfg_custom_codes(guid_cfg_custom_codes,    "");
+    cfg_int    cfg_analysis_threads(guid_cfg_analysis_threads, 0);
 
     // Migration sentinel — stored as int (0 = not yet migrated, 1 = done)
     static cfg_int cfg_notation_migrated(guid_cfg_notation_migrated, 0);
@@ -123,6 +126,18 @@ static pfc::string8 GetItemUtf8(HWND wnd, int id) {
     GetDlgItemTextW(wnd, id, buf, 256);
     pfc::stringcvt::string_utf8_from_wide u(buf);
     return pfc::string8(u.get_ptr());
+}
+
+// "Tracks analysed at once": item 0 is "All processor threads" (stored as 0,
+// the default), item n is n tracks, up to
+// the machine's logical processors (the ceiling core::resolve_worker_count
+// applies too). A stored count above that shows as the highest item.
+static unsigned LogicalProcessors() {
+    return (std::max)(1u, pfc::getOptimalWorkerThreadCount());
+}
+static int ThreadsSettingToItem(long long setting) {
+    if (setting <= 0) return 0;
+    return static_cast<int>((std::min)(setting, static_cast<long long>(LogicalProcessors())));
 }
 
 // ---------------------------------------------------------------------------
@@ -235,6 +250,26 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
         CheckDlgButton(wnd, IDC_AUTO_WRITE,
             cfg_auto_write.get() ? BST_CHECKED : BST_UNCHECKED);
 
+        // Tracks analysed at once: a list rather than a number field, so no
+        // invalid count can be entered and a screen reader reads each choice.
+        {
+            const unsigned logical = LogicalProcessors();
+            // Item 0, the default, stored as 0: the maximum, named for what it
+            // is. No smarter "automatic" rule was justified (speed grew up to
+            // the last logical processor, HANDOFF.md 3.16); stored as 0 it
+            // follows the machine when the profile moves to another one.
+            const std::wstring all = L"All processor threads (" + std::to_wstring(logical) + L")";
+            SendDlgItemMessageW(wnd, IDC_THREADS, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(all.c_str()));
+            for (unsigned n = 1; n <= logical; ++n) {
+                const std::wstring item = std::to_wstring(n);
+                SendDlgItemMessageW(wnd, IDC_THREADS, CB_ADDSTRING, 0,
+                    reinterpret_cast<LPARAM>(item.c_str()));
+            }
+            SendDlgItemMessageW(wnd, IDC_THREADS, CB_SETCURSEL,
+                static_cast<WPARAM>(ThreadsSettingToItem(cfg_analysis_threads.get())), 0);
+        }
+
         // Load-preset combo
         const char* presets[] = {
             "Standard (flats)", "Standard (sharps)", "Camelot", "Open Key"
@@ -273,7 +308,8 @@ INT_PTR CALLBACK CKeyPreferences::DlgProc(HWND wnd, UINT msg, WPARAM wp, LPARAM 
                 self->OnChanged();
                 return TRUE;
             }
-            if ((ctrl == IDC_TAG_NAME      && notif == EN_CHANGE) ||
+            if ((ctrl == IDC_THREADS       && notif == CBN_SELCHANGE) ||
+                (ctrl == IDC_TAG_NAME      && notif == EN_CHANGE) ||
                 (ctrl == IDC_SKIP_EXISTING && notif == BN_CLICKED) ||
                 (ctrl == IDC_AUTO_WRITE    && notif == BN_CLICKED))
                 self->OnChanged();
@@ -306,6 +342,13 @@ void CKeyPreferences::apply() {
     cfg_skip_existing = IsDlgButtonChecked(m_wnd, IDC_SKIP_EXISTING) ? 1 : 0;
     cfg_auto_write    = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    ? 1 : 0;
 
+    int threads = static_cast<int>(SendDlgItemMessageW(m_wnd, IDC_THREADS, CB_GETCURSEL, 0, 0));
+    if (threads == CB_ERR) threads = 0;
+    // Unchanged choices keep the stored value, so a count above this
+    // machine's (from a bigger one) is not lowered just by pressing Apply.
+    if (threads != ThreadsSettingToItem(cfg_analysis_threads.get()))
+        cfg_analysis_threads = static_cast<t_int32>(threads);
+
     cfg_custom_codes = core::serialize_custom_codes(ReadCustomCodesFromGrid()).c_str();
 
     OnChanged();
@@ -316,6 +359,7 @@ void CKeyPreferences::reset() {
     SendDlgItemMessageW(m_wnd, IDC_NOTATION, CB_SETCURSEL, 0, 0);
     CheckDlgButton(m_wnd, IDC_SKIP_EXISTING, BST_UNCHECKED);
     CheckDlgButton(m_wnd, IDC_AUTO_WRITE,    BST_UNCHECKED);
+    SendDlgItemMessageW(m_wnd, IDC_THREADS, CB_SETCURSEL, 0, 0);
     for (int i = 0; i <= 24; ++i)
         SetItemUtf8(m_wnd, IDC_KEY_CODE_0 + i, "");
     cfg_notation_migrated = 1; // don't re-run migration after manual reset
@@ -337,6 +381,10 @@ bool CKeyPreferences::HasChanged() {
     bool aw   = IsDlgButtonChecked(m_wnd, IDC_AUTO_WRITE)    != BST_UNCHECKED;
     if (skip != (cfg_skip_existing.get() != 0)) return true;
     if (aw   != (cfg_auto_write.get()    != 0)) return true;
+
+    int threads = static_cast<int>(SendDlgItemMessageW(m_wnd, IDC_THREADS, CB_GETCURSEL, 0, 0));
+    if (threads == CB_ERR) threads = 0;
+    if (threads != ThreadsSettingToItem(cfg_analysis_threads.get())) return true;
 
     // Compare custom codes by parsed entries (avoids false positive from
     // "" stored vs. tab-separated serialization of 25 empty fields)

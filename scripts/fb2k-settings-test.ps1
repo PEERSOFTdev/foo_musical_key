@@ -71,6 +71,9 @@ $Expected = [ordered]@{
     auto_write       = '1'
     custom_codes_hex = ConvertTo-Hex ($codes -join "`t")
 }
+# Builds before the thread-count option came back (v1.2.1 and older) neither
+# seed nor report it, so it is checked only when both runs use this build.
+if (-not $SeedDll -and -not $CheckDll) { $Expected['analysis_threads'] = '3' }
 
 function Assert-Settings([hashtable]$report, [string]$what) {
     $wrong = @($Expected.Keys | Where-Object { $report[$_] -ne $Expected[$_] } |

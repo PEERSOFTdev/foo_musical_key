@@ -51,6 +51,13 @@ static constexpr GUID guid_cfg_skip_existing =
 static constexpr GUID guid_cfg_auto_write =
     { 0xf1e2d3c4, 0xb5a6, 0x4978, { 0x87, 0x65, 0x43, 0x21, 0xfe, 0xdc, 0xba, 0x98 } };
 
+// cfg_var: tracks analysed at once (int; 0 = automatic). A new GUID: the
+// "Analysis threads" setting of the v1.2.0 development builds was removed
+// before v1.2.0 was released (commit d181b7a), so no release stored one,
+// and its values meant whole tracks in memory per thread.
+static constexpr GUID guid_cfg_analysis_threads =
+    { 0xd69b9ac9, 0xbfd6, 0x4009, { 0xa6, 0x25, 0x8c, 0x59, 0x66, 0xe7, 0x16, 0xc2 } };
+
 // cfg_var: custom key codes — tab-delimited string of 25 entries (key_t 0..23 + silence=index 24)
 static constexpr GUID guid_cfg_custom_codes =
     { 0x3d4e5f60, 0x7182, 0x4930, { 0xa8, 0xb7, 0xc6, 0xd5, 0xe4, 0xf3, 0x02, 0x11 } };

@@ -61,6 +61,10 @@ BEGIN
     AUTOCHECKBOX    "Automatically write key tag to file after detection",
                     IDC_AUTO_WRITE,    7, 57, 250, 10
 
+    LTEXT           "Tracks analysed at once:", IDC_STATIC, 7, 73, 90, 8
+    COMBOBOX        IDC_THREADS,       100, 71, 210, 200,
+                    CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+
     GROUPBOX        "Custom key codes", IDC_CUSTOM_GROUPBOX, 4, 88, 382, 246
 
     LTEXT           "Load preset:",    IDC_LOAD_PRESET_CAP, 10, 101, 55, 8

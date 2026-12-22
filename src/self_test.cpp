@@ -72,6 +72,7 @@ constexpr char kSeedTagName[] = "Selftest Key \xC3\xA9";  // "Selftest Key é"
 constexpr int64_t kSeedNotation = 4;                     // Custom
 constexpr int64_t kSeedSkipExisting = 1;
 constexpr int64_t kSeedAutoWrite = 1;
+constexpr int64_t kSeedAnalysisThreads = 3;              // "Tracks analysed at once"
 
 foo_musical_key::core::CustomCodes seed_custom_codes() {
     foo_musical_key::core::CustomCodes codes;
@@ -401,7 +402,7 @@ void start_compare(const std::wstring& report_path, const std::string& report, s
     threaded_process::g_run_modeless(
         fb2k::service_new<compare_run>(report_path, std::move(folder), max_samples, limit),
         threaded_process::flag_show_abort | threaded_process::flag_show_progress | threaded_process::flag_show_item,
-        core_api::get_main_window(), "Comparing whole-track and chunked key detection\u2026");
+        core_api::get_main_window(), "Comparing whole-track and chunked key detection\xE2\x80\xA6");
 }
 
 // Times detect_keys(), the code "Detect key" runs, on every playable file
@@ -454,7 +455,9 @@ public:
                     ++unopened;
                 }
             }
-            const unsigned workers = m_workers != 0 ? m_workers : default_workers(tracks);
+            // Default: what "Detect key" does with the default setting (all threads)
+            // (settings may not be read from this thread).
+            const unsigned workers = m_workers != 0 ? m_workers : default_workers(tracks, 0);
             const auto start = std::chrono::steady_clock::now();
             const std::vector<TrackKey> keys = detect_keys(tracks, workers, status, abort);
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -509,7 +512,7 @@ void start_time(const std::wstring& report_path, const std::string& report, std:
     threaded_process::g_run_modeless(
         fb2k::service_new<time_run>(report_path, std::move(folder), workers),
         threaded_process::flag_show_abort | threaded_process::flag_show_progress_dual | threaded_process::flag_show_item,
-        core_api::get_main_window(), "Timing key detection\u2026");
+        core_api::get_main_window(), "Timing key detection\xE2\x80\xA6");
 }
 
 void run_self_test(const std::wstring& report_path) {
@@ -519,6 +522,7 @@ void run_self_test(const std::wstring& report_path) {
         cfg_notation = static_cast<t_int32>(kSeedNotation);
         cfg_skip_existing = static_cast<t_int32>(kSeedSkipExisting);
         cfg_auto_write = static_cast<t_int32>(kSeedAutoWrite);
+        cfg_analysis_threads = static_cast<t_int32>(kSeedAnalysisThreads);
         cfg_custom_codes = core::serialize_custom_codes(seed_custom_codes()).c_str();
     }
 
@@ -529,6 +533,7 @@ void run_self_test(const std::wstring& report_path) {
     report += "notation=" + std::to_string(cfg_notation.get()) + "\n";
     report += "skip_existing=" + std::to_string(cfg_skip_existing.get()) + "\n";
     report += "auto_write=" + std::to_string(cfg_auto_write.get()) + "\n";
+    report += "analysis_threads=" + std::to_string(cfg_analysis_threads.get()) + "\n";
     report += "custom_codes_hex=" + hex(cfg_custom_codes.get().get_ptr()) + "\n";
 
     const std::wstring time_dir = environment_value(L"FMK_SELFTEST_TIME_DIR");

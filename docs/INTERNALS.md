@@ -18,7 +18,7 @@ Context menu
   │     -> detect_keys()  (several tracks at once, core::run_pool)
   │         -> foobar2000 input decoder
   │         -> PCM blocks -> core::ChunkedKeyAnalyser
-  │         -> libkeyfinder analysis in 10 s chunks
+  │         -> libkeyfinder analysis in 441,000-frame chunks
   │     -> metadb_hint_list_v3 commit
   │     -> file_info_filter_key  (auto-write, if enabled)
   │
@@ -54,9 +54,15 @@ If *Skip tracks that already have a key tag* is enabled, a cancellable loop read
 #### Analysis, several tracks at once
 
 `detect_keys()` (`src/key_detector.cpp`) decodes and analyses the tracks that
-were not skipped, as many at once as `default_workers()` says: one per
-logical core (`pfc::getOptimalWorkerThreadCount()`), at most 32 on x64 and
-16 on x86, or one if any track's input reports `flag_parallel_reads_slow`.
+were not skipped, as many at once as `default_workers()` says: the setting
+*Tracks analysed at once* (`cfg_analysis_threads`, snapshotted in `start()`;
+0 = "All processor threads", the default, one per logical processor,
+`pfc::getOptimalWorkerThreadCount()`) capped at the logical processors by
+`core::resolve_worker_count`, or one if any
+track's input reports `flag_parallel_reads_slow`. When that overrides a
+setting of more than one, `key_detection_thread` says so in the progress
+dialog's title and in the summary popup, so a slower batch has a visible
+reason.
 Worker threads come from `core::run_pool` (`src/core/work_pool.h`) and run at
 below-normal priority; like foobar2000's own `threaded_process` thread they
 do not initialise COM (both sit in the implicit multithreaded apartment).
@@ -90,7 +96,7 @@ with identical keys (3.16).
 Implementation notes:
 - audio is decoded through foobar2000, so any format foobar2000 can decode is eligible
 - decoded blocks go to `core::ChunkedKeyAnalyser` (`src/core/chunked_analyser.h`), which the unit tests drive with generated audio
-- the analyser hands libkeyfinder 10-second chunks as they fill (`progressiveChromagram()`), so memory does not grow with the track; libkeyfinder restarts its low-pass filter at each chunk, so the result is close to, not identical with, whole-track analysis (`HANDOFF.md` 3.5, 3.14)
+- the analyser hands libkeyfinder chunks of 441,000 frames (10 s at 44.1 kHz, `core::kChunkFrames`) as they fill (`progressiveChromagram()`), so memory grows neither with the track nor with the sample rate (about 7 MB per track being analysed, `HANDOFF.md` 3.16); libkeyfinder restarts its low-pass filter at each chunk, so the result is close to, not identical with, whole-track analysis (`HANDOFF.md` 3.5, 3.14)
 - `core::PcmCollector` (`src/core/pcm_collector.h`) is the whole-track path, kept for comparisons
 - samples are scaled to int16 range before passing to libkeyfinder
 - decode and libkeyfinder errors propagate as exceptions; the batch worker counts them as failed tracks
@@ -163,7 +169,7 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/core/key_notations.h` | notation tables and conversion helpers |
 | `src/core/custom_codes.h` | custom-code storage format and key → text resolution |
 | `src/core/key_mapping.h` | grid-slot, notation-migration and key → tonic mappings |
-| `src/core/chunked_analyser.h` | decoded PCM → 10 s chunks → libkeyfinder → key (used by the detector) |
+| `src/core/chunked_analyser.h` | decoded PCM → 441,000-frame chunks (10 s at 44.1 kHz) → libkeyfinder → key (used by the detector) |
 | `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key (comparisons) |
 | `src/core/work_pool.h` | worker pool for analysing several tracks at once |
 | `src/core/fftw_threads.h` | makes FFTW's planner thread-safe before parallel analysis |

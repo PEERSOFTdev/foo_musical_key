@@ -19,14 +19,20 @@
 
 namespace foo_musical_key::core {
 
-// 10 s: chroma within 0.1 % of whole-track analysis on the generated cadences
-// (HANDOFF.md 3.14), at about 3.5 MB (mono, as double) instead of the whole track.
-inline constexpr unsigned int kChunkSeconds = 10;
+// A chunk is a fixed number of frames, 10 s at 44.1 kHz: chroma within 0.1 %
+// of whole-track analysis on the generated cadences (HANDOFF.md 3.14), at
+// about 3.5 MB (mono, as double) instead of the whole track. A count of
+// frames, not of seconds, so memory per track does not grow with the sample
+// rate: 10 s chunks needed about 54 MB per worker at 384 kHz, and past 8
+// workers hi-res detection got slower again from memory bandwidth
+// (HANDOFF.md 3.16). Hi-res chunks are shorter in time instead (2.3 s at
+// 192 kHz, 1.15 s at 384 kHz).
+inline constexpr unsigned int kChunkFrames = 441000;
 
 class ChunkedKeyAnalyser {
 public:
-    explicit ChunkedKeyAnalyser(unsigned int chunk_seconds = kChunkSeconds)
-        : m_chunk_seconds((std::max)(1u, chunk_seconds)) {}  // 0 would never fill a chunk
+    explicit ChunkedKeyAnalyser(unsigned int chunk_frames = kChunkFrames)
+        : m_chunk_frames((std::max)(1u, chunk_frames)) {}  // 0 would never fill a chunk
 
     // KeyFinder::Workspace owns raw pointers and has no safe copy.
     ChunkedKeyAnalyser(const ChunkedKeyAnalyser&)            = delete;
@@ -49,7 +55,6 @@ public:
             throw KeyFinder::Exception("Decoded block has no channels");
         if (!m_initialized) {
             m_frame_rate   = frame_rate;
-            m_chunk_frames = m_chunk_seconds * frame_rate;
             m_initialized  = true;
             start_chunk();
         }
@@ -112,8 +117,7 @@ private:
     KeyFinder::Workspace  m_ws;
     KeyFinder::AudioData  m_chunk;
     std::vector<double>   m_chroma;
-    unsigned int          m_chunk_seconds;
-    unsigned int          m_chunk_frames = 0;
+    unsigned int          m_chunk_frames;
     unsigned int          m_chunk_fill   = 0;
     unsigned int          m_frame_rate   = 0;
     bool                  m_initialized  = false;

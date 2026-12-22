@@ -5,7 +5,7 @@ Open work is tracked as beads (`bd ready`, `bd list`); each bead points to a
 section here for its evidence. Open questions in section 6 keep their numbers
 forever: answer one by marking it closed with the answer, never renumber.
 
-Last updated: 2026-12-13.
+Last updated: 2026-12-22.
 
 ## 1. Current state
 
@@ -13,7 +13,7 @@ Last updated: 2026-12-13.
   on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 51 doctest unit test cases (731 assertions) over `src/core/`, including
+- 53 doctest unit test cases (744 assertions) over `src/core/`, including
   whole-track libkeyfinder detection of generated audio and its comparison
   with chunked analysis (3.14), run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
@@ -97,8 +97,10 @@ Users reported 2–3 GB during scans (Hydrogenaudio thread, reply #17). This is
 also why 3.4 was bandwidth bound.
 
 Since 2026-12-22 (unreleased) the detector uses `core::ChunkedKeyAnalyser`
-(`src/core/chunked_analyser.h`), which hands libkeyfinder 10 s chunks as
-they fill. It mixes each decoded block down to mono on arrival, with the
+(`src/core/chunked_analyser.h`), which hands libkeyfinder chunks as they
+fill: 441,000 frames each (`core::kChunkFrames`), 10 s at 44.1 kHz, shorter
+in time for hi-res (first 10 s at any rate; changed so memory does not grow
+with the sample rate, 3.16). It mixes each decoded block down to mono on arrival, with the
 same arithmetic as libkeyfinder's own first step, and moves each chunk into
 libkeyfinder instead of copying it: about 3.5 MB of samples at a time at
 44.1 kHz, whatever the track length or channel count. Mixing per block also
@@ -509,12 +511,127 @@ Implemented 2026-12-22 (unreleased): `detect_keys()` in
 exists. Workers run at below-normal priority and write only their own
 result slot; any exception from a track, of whatever type, fails that track
 only. The `threaded_process` thread alone updates the dialog, checks for an
-abort and, afterwards, handles the results in order (hints, counts). One
-worker per logical core (`pfc::getOptimalWorkerThreadCount()`, 24 on the
-test machine), at most 32 on x64 and 16 on x86, or 1 if any track's input
-reports `flag_parallel_reads_slow`; a single track or a single worker keeps
-the old sequential path with its secondary progress. No thread-count
-setting yet.
+abort and, afterwards, handles the results in order (hints, counts). The
+worker count comes from the preference "Tracks analysed at once"
+(`cfg_analysis_threads`, a list: "All processor threads (N)" or 1 to N,
+where N is `pfc::getOptimalWorkerThreadCount()`, the logical processors, 24
+on the test machine; `core::resolve_worker_count` caps a stored count at N),
+or 1 if any track's input reports `flag_parallel_reads_slow`; a single track
+or a single worker keeps the old sequential path with its secondary
+progress. The first commit capped the count at 32 (x64) and 16 (x86); the
+user chose the logical processors as the ceiling instead, so anyone can try
+as many workers as their machine has threads.
+
+The default, decided by the user on 2026-12-22: the maximum, unless an
+"automatic" choice could be justified. None could: speed grew up to the
+last logical processor (12 workers, the physical cores, 6.4 times as fast;
+24 workers 7.2), so any lower automatic value would only guess, and users
+who value a small gain would have to pick the maximum by hand. A draft
+item "Automatic (N on this computer)" was therefore renamed "All processor
+threads (N)". It is still stored as 0, not as N, so it follows the machine
+when a profile moves to another computer. A draft kept the 32-bit default
+at 16 and marked higher counts "(may run out of memory in 32-bit
+foobar2000)", because with 10-second chunks a worker needed up to 54 MB at
+384 kHz (measurements below). Since chunks are a fixed number of frames
+(below), a worker takes about 7 MB at any sample rate, so even 64 workers
+fit 32-bit foobar2000's address space, and that exception was removed: the
+maximum is not dangerous in either build, as the user's rule requires.
+
+The setting has a new GUID. A first draft reused the GUID of the
+"Analysis threads" option of the v1.2.0 development builds and imported it,
+but the code review found that the option was removed before v1.2.0 was
+tagged (commit d181b7a; `git show v1.2.0:src/guids.h` lacks it), so no
+release ever stored it.
+
+The settings test (`fb2k-settings-test.ps1`) seeds and reads back 3 for it
+on 2.26.3 x64, x86 and 1.6.20; seeded by v1.2.1 and read by this build, the
+other settings survive and it is 0 (all processor threads). The page itself
+(label, list, Apply, Reset, and the ellipsis in the menu and progress title)
+was checked by the user with NVDA on 2026-12-22 in the throwaway x64 2.26.3
+install, with the committed build: no accessibility problems.
+
+When a selected track's input reports `flag_parallel_reads_slow`, the batch
+runs one track at a time whatever the setting; if the setting would have
+given more than one, the progress dialog's title and the summary popup say
+so (code review: a silent override of the user's choice would look like a
+fault). Not tested: no drive at hand reports the flag.
+
+A track that runs out of memory (`std::bad_alloc`, conceivable with many
+workers in 32-bit foobar2000 and hi-res audio) is counted apart from decode
+errors, and the summary suggests fewer tracks at once. Not provoked in a
+test. That only covers C++ allocations: FFTW, whose buffers libkeyfinder
+takes with `fftw_malloc` (about 400 KB per worker and track, for the
+16384-point FFT), calls `abort()` when an allocation fails (`kernel/alloc.c`
+`CK(p)`, `kernel/assert.c`), which ends foobar2000 without a message. With
+10-second chunks, many workers in 32-bit foobar2000 with hi-res audio could
+therefore crash the player rather than fail tracks; the fix below removed
+that risk in practice.
+
+Measured 2026-12-22 in 2.26.3 x86 with `fb2k-parallel-test.ps1`, 24
+generated cadences of 30 s, 16-bit stereo, per sample rate (the extra memory
+per worker is the slope from 1 to 24 workers; keys identical in every run):
+
+- 44.1 kHz: 20 MB with 1 worker, 228 MB with 24, about 9 MB per worker;
+  8 workers 4.5 times as fast as 1, 24 workers 4.6.
+- 96 kHz: 26 to 359 MB, about 14.5 MB per worker; 8 workers 4.7 times as
+  fast, 16 3.8, 24 3.9.
+- 192 kHz: 40 to 668 MB, about 27 MB per worker; 8 workers 3.3 times as
+  fast, 16 2.6, 24 2.4.
+- 384 kHz: 67 to 1,319 MB, about 54 MB per worker; 8 workers 2.6 times as
+  fast, 16 2.0, 24 1.6.
+
+So memory per worker grows with the sample rate, because a chunk is 10
+seconds of audio at the file's own rate (3.84 million frames at 384 kHz,
+about 31 MB as `double`), and past 8 workers hi-res detection gets slower
+again: memory bandwidth limits it, as with whole tracks in v1.2.0 (3.4).
+32-bit foobar2000 2.26.3 and 1.6.20 are large-address-aware (PE
+characteristics 0x0122), so they have 4 GB on 64-bit Windows and 2 GB on
+32-bit Windows; at 384 kHz about 30 workers would take 1.6 GB.
+
+Fix, decided by the user the same day: a chunk is now a fixed number of
+frames, 441,000 (`core::kChunkFrames`, exactly the old 10 s at 44.1 kHz, so
+44.1 kHz results are bit-identical; 9.2 s at 48 kHz, 2.3 s at 192 kHz,
+1.15 s at 384 kHz). Measured again in 2.26.3 x86, same files:
+
+- 192 kHz: 19 MB with 1 worker, 72 with 8, 135 with 16, 182 with 24, about
+  7 MB per worker; 8 workers 4.2 times as fast, 24 workers 4.8 (before:
+  27 MB per worker, 2.4 times with 24).
+- 384 kHz: 19, 72, 131, 181 MB, about 7 MB per worker; 8 workers 4.7 times
+  as fast, 24 workers 4.7 (before: 54 MB per worker, 1.6 times with 24).
+  With 24 tracks and 24 workers one round covers the set, so the gain past
+  8 cannot show here.
+- Keys: the comparison (`fb2k-compare-test.ps1`, whole track against
+  chunked) on the same 24 files gives 24 of 24 the same key at 192 kHz
+  (chroma distance median 0.0016, largest 0.0033) and at 384 kHz (median
+  0.0021, largest 0.0037), within the unit tests' bound of 1 % that 1 s
+  chunks at 44.1 kHz met (0.0049, 3.14). A new unit test checks a 192 kHz
+  track: chunks of 441,000 frames bit for bit, the whole-track key, distance
+  0.0013. On the user's sample (all 44.1 kHz) the comparison gives exactly
+  the figures of 3.15 again: 134 of 134 the same key.
+- `fb2k-memory-test.ps1`, `fb2k-detect-test.ps1`, `fb2k-settings-test.ps1`
+  and the generated comparison pass on 2.26.3 x64, x86 and 1.6.20.
+
+Since a worker now takes about 7 MB whatever the rate, the crash risk of
+FFTW's `abort()` described above needs about 500 workers in 32-bit
+foobar2000; the 32-bit cap was removed (see the default above).
+
+The 64-bit default has no ceiling below the logical processors on purpose
+(the user's decision above); it was measured only up to 24 workers.
+
+Text encoding, found by the same review: the project compiles without
+`/utf-8`, so a `"\u2026"` in a narrow string literal became the ANSI byte
+0x85, which is not UTF-8. The released v1.2.1 DLLs (x64 and x86) contain
+"Detect key manually" followed by that byte, for the context menu, and the
+progress titles had the same fault. All five literals now spell the
+ellipsis as `"\xE2\x80\xA6"`; the new DLLs contain the UTF-8 form and no
+0x85 after "manually". Write any non-ASCII text in narrow literals as
+explicit UTF-8 bytes (as `kSeedTagName` in `src/self_test.cpp` does), or
+add `/utf-8` to the project.
+
+A build note: after these changes an incremental x64 build stopped with
+C1001 (internal compiler error) in `tests/test_work_pool.cpp` and LNK1000
+(`IMAGE::BuildImage`) twice; `run-tests.ps1 -Rebuild` built cleanly, so it
+was stale incremental link-time-code-generation state, not the code.
 
 The code review of the first version found four faults, fixed before any
 commit: the FFTW switch ran only when a parallel batch started, so a
@@ -613,7 +730,8 @@ Not verified in foobar2000: a drive whose input reports
 - **6.2** *Answered 2026-12-22:* does a streaming (chunked) chromagram give
   the same key as `keyOfAudio()` on the whole track? Yes, in practice. It
   cannot be bit-identical, because libkeyfinder's low-pass filter restarts at
-  every chunk boundary (3.14), but with 10 s chunks the key never changed:
+  every chunk boundary (3.14), but with 10 s chunks (now 441,000 frames,
+  the same at 44.1 kHz and shorter for hi-res, also tested, 3.16) the key never changed:
   not on the generated cadences (3.14, 3.15) and not on 134 real tracks of
   the user's sample, including near-ties with a margin of 0.000013, where the
   margins moved by at most 0.0000048 (3.15). A larger sample could still turn
@@ -646,8 +764,8 @@ Not verified in foobar2000: a drive whose input reports
    user collects more improvements for the next version first.
    Parallel analysis (bead fmk-6sc) is implemented and measured (3.16):
    7 times as fast on 24 cores, same keys; aborting works (user check).
-   Decided by the user 2026-12-22: the thread-count option comes back in
-   the preferences ("Automatic" or 1 up to the number of logical cores),
-   and that number replaces the fixed caps of 32 (x64) and 16 (x86), so
-   every user can try as many workers as their machine has threads.
+   The preference "Tracks analysed at once" is back ("All processor
+   threads", the default, or 1 up to the logical processors; the user's
+   decisions of 2026-12-22), checked by the user with NVDA; bead fmk-6sc
+   is closed. Not released yet, like the streaming work above.
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

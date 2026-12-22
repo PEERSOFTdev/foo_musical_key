@@ -7,8 +7,13 @@ new version's section, so write notes here as changes are made, in user terms.
 ## [Unreleased]
 
 Improvements:
-* Key detection needs much less memory: tracks are analysed in 10-second pieces as they are decoded, instead of holding the whole decoded track in memory. For a 10-minute track, foobar2000 now peaks at about 65 MB instead of over 2 GB, and detection is faster.
-* "Detect key" analyses several tracks at once, one per processor core, so large selections finish much sooner: on a 24-thread processor, about 5 times as fast with 8 tracks at once and 7 times with 24, with exactly the same keys. The analysis runs at below-normal priority, so playback and other programs stay responsive. Tracks on drives that are slow to read in parallel, such as CDs, are still analysed one at a time.
+* Key detection needs much less memory: tracks are analysed in pieces as they are decoded (10 seconds at CD quality, shorter for hi-res audio, so that hi-res needs no more memory), instead of holding the whole decoded track in memory. For a 10-minute track, foobar2000 now peaks at about 65 MB instead of over 2 GB, and detection is faster.
+* "Detect key" analyses several tracks at once, one per processor core, so large selections finish much sooner: on a 24-thread processor, about 5 times as fast with 8 tracks at once and 7 times with 24, with exactly the same keys. The analysis runs at below-normal priority, so playback and other programs stay responsive. Tracks on drives that are slow to read in parallel, such as CDs, are still analysed one at a time, and the progress window and the summary say so.
+* New preference "Tracks analysed at once": all processor threads (the default and the fastest) or any number from 1 up to the computer's processor threads, for leaving more of the computer free during large batches.
+* If a batch runs out of memory, the summary says so and suggests fewer tracks at once, instead of reporting a decode error.
+
+Fixes:
+* The ellipsis in "Detect key manually…" and in the progress window's title was stored in the system's legacy code page instead of UTF-8, so it could show or be read aloud wrongly.
 
 ## [1.2.1] - 2026-12-14
 

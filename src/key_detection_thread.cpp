@@ -5,6 +5,7 @@
 #include "preferences.h"
 #include "core/key_notations.h"
 #include "core/custom_codes.h"
+#include "core/work_pool.h"
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -21,6 +22,7 @@ void key_detection_thread::start(HWND parent) {
     m_notation_snapshot      = static_cast<KeyNotation>(static_cast<int>(foo_musical_key::cfg_notation.get()));
     m_skip_existing_snapshot = (foo_musical_key::cfg_skip_existing.get() != 0);
     m_auto_write_snapshot    = (foo_musical_key::cfg_auto_write.get() != 0);
+    m_threads_snapshot       = foo_musical_key::cfg_analysis_threads.get();
     m_tag_name_snapshot      = foo_musical_key::cfg_tag_name.get();
     if (m_tag_name_snapshot.is_empty()) m_tag_name_snapshot = foo_musical_key::kDefaultTagName;
     if (m_notation_snapshot == KeyNotation::Custom)
@@ -33,7 +35,7 @@ void key_detection_thread::start(HWND parent) {
 
     threaded_process::g_run_modeless(
         this, flags, parent,
-        "Detecting musical keys\u2026");
+        "Detecting musical keys\xE2\x80\xA6");
 }
 
 // ---------------------------------------------------------------------------
@@ -78,10 +80,20 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
         to_analyse.push_back(m_tracks[i]);
         index.push_back(i);
     }
-    const std::vector<TrackKey> keys =
-        detect_keys(to_analyse, default_workers(to_analyse), status, abort);
+    bool slow_reads = false;
+    const unsigned workers = default_workers(to_analyse, m_threads_snapshot, &slow_reads);
+    // A slow drive overrides the user's "Tracks analysed at once": say so in
+    // the dialog now and in the summary afterwards, since a batch that is
+    // suddenly many times slower without a reason would look like a fault.
+    m_one_at_a_time_slow = slow_reads && to_analyse.size() > 1 &&
+        foo_musical_key::core::resolve_worker_count(m_threads_snapshot,
+            pfc::getOptimalWorkerThreadCount()) > 1;
+    if (m_one_at_a_time_slow)
+        status.set_title("Detecting musical keys one track at a time (a drive is slow to read in parallel)\xE2\x80\xA6");
+    const std::vector<TrackKey> keys = detect_keys(to_analyse, workers, status, abort);
 
     for (size_t n = 0; n < keys.size(); ++n) {
+        if (keys[n].out_of_memory) { ++m_memory_count; continue; }
         if (keys[n].failed) { ++m_error_count; continue; }
         if (keys[n].key == KeyFinder::SILENCE) { ++m_silence_count; continue; }
 
@@ -111,9 +123,10 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
     struct count_on_exit { ~count_on_exit() { ++g_finished_batches; } } counter;
 
     // Summary popup
-    if (!was_aborted && (m_silence_count > 0 || m_error_count > 0 || m_skipped_count > 0)) {
+    if (!was_aborted && (m_silence_count > 0 || m_error_count > 0 || m_memory_count > 0 ||
+                         m_skipped_count > 0 || m_one_at_a_time_slow)) {
         pfc::string8 msg;
-        const size_t failed = m_silence_count + m_error_count;
+        const size_t failed = m_silence_count + m_error_count + m_memory_count;
         if (failed > 0) {
             msg << pfc::format_uint(failed)
                 << (failed == 1 ? " track could not be analysed:" : " tracks could not be analysed:");
@@ -127,6 +140,10 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
                     << (m_error_count == 1
                         ? " track: decode or I/O error"
                         : " tracks: decode or I/O error");
+            if (m_memory_count > 0)
+                msg << "\n- " << pfc::format_uint(m_memory_count)
+                    << (m_memory_count == 1 ? " track" : " tracks")
+                    << ": out of memory; choose fewer \"Tracks analysed at once\" in Preferences";
         }
         if (m_skipped_count > 0) {
             if (!msg.is_empty()) msg += "\n";
@@ -135,8 +152,13 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
                     ? " track skipped: key tag already present"
                     : " tracks skipped: key tag already present");
         }
+        if (m_one_at_a_time_slow) {
+            if (!msg.is_empty()) msg += "\n";
+            msg << "Tracks were analysed one at a time, not as set in Preferences: "
+                   "a selected track is on a drive that is slow to read in parallel (a CD, for example).";
+        }
         popup_message::g_show(msg.get_ptr(), "Musical Key Analyser",
-                              m_error_count > 0
+                              m_error_count > 0 || m_memory_count > 0
                                   ? popup_message::icon_error
                                   : popup_message::icon_information);
     }

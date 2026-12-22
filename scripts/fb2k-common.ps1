@@ -229,7 +229,12 @@ public static class FmkCadence {
     // `repeats` times, so a long file (fb2k-memory-test.ps1) is not held in
     // memory.
     public static void WriteWav(string path, int tonic, bool minor, int repeats, int channels) {
-        const int rate = 44100; const double secondsPerChord = 1.5;
+        WriteWav(path, tonic, minor, repeats, channels, 44100);
+    }
+    // Any sample rate, for the memory per worker with hi-res audio
+    // (HANDOFF.md 3.16).
+    public static void WriteWav(string path, int tonic, bool minor, int repeats, int channels, int rate) {
+        const double secondsPerChord = 1.5;
         int[][] chords = minor
             ? new[] { new[]{0,1}, new[]{5,1}, new[]{7,0}, new[]{0,1} }   // {root, minor triad}
             : new[] { new[]{0,0}, new[]{5,0}, new[]{7,0}, new[]{0,0} };

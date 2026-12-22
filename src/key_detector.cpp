@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <new>
 
 namespace {
 // FFTW's planner is made thread-safe at start-up, before any analyser can
@@ -20,12 +21,6 @@ public:
     void on_quit() override {}
 };
 FB2K_SERVICE_FACTORY(fftw_thread_safety);
-
-// Each worker holds a chunk buffer and libkeyfinder's spectral data (about
-// 9 MB at 44.1 kHz, more for hi-res; HANDOFF.md 3.16), so many-core machines
-// get a ceiling: past 16 workers the measured gain was small, and the 32-bit
-// build has only 2 to 4 GB of address space.
-constexpr unsigned kMaxWorkers = sizeof(void*) == 8 ? 32u : 16u;
 } // namespace
 
 // Decodes `location` block by block and hands every block to `analyser`.
@@ -81,10 +76,15 @@ static KeyFinder::key_t decode_and_analyse(
     return analyser.finish();
 }
 
-unsigned default_workers(const std::vector<metadb_handle_ptr>& tracks) {
+unsigned default_workers(const std::vector<metadb_handle_ptr>& tracks, long long setting,
+                         bool* slow_reads) {
+    if (slow_reads) *slow_reads = false;
     for (const metadb_handle_ptr& track : tracks)
-        if (input_entry::g_are_parallel_reads_slow(track->get_path())) return 1;
-    return (std::min)(kMaxWorkers, (std::max)(1u, pfc::getOptimalWorkerThreadCount()));
+        if (input_entry::g_are_parallel_reads_slow(track->get_path())) {
+            if (slow_reads) *slow_reads = true;
+            return 1;
+        }
+    return foo_musical_key::core::resolve_worker_count(setting, pfc::getOptimalWorkerThreadCount());
 }
 
 std::vector<TrackKey> detect_keys(
@@ -102,6 +102,11 @@ std::vector<TrackKey> detect_keys(
             results[i].key = decode_and_analyse(tracks[i], progress, abort);
         }
         catch (const foobar2000_io::exception_aborted&) { throw; }
+        // Told apart, because its remedy is fewer tracks at once, not other
+        // files (unlikely at about 7 MB per worker, HANDOFF.md 3.16, but a
+        // 32-bit foobar2000 with other memory-hungry components can get
+        // there).
+        catch (const std::bad_alloc&) { results[i].failed = results[i].out_of_memory = true; }
         // Any other exception, of whatever type a decoder throws, fails this
         // track only; otherwise it would end the whole parallel batch.
         catch (...) { results[i].failed = true; }

@@ -26,10 +26,11 @@ struct Analysis {
     std::vector<double> chroma;   // the averaged chroma vector the key is classified from
 };
 
-KeyFinder::AudioData to_audio(const float* data, unsigned int frames, unsigned int channels) {
+KeyFinder::AudioData to_audio(const float* data, unsigned int frames, unsigned int channels,
+                              unsigned int rate = kRate) {
     KeyFinder::AudioData a;
     a.setChannels(channels);
-    a.setFrameRate(kRate);
+    a.setFrameRate(rate);
     a.addToSampleCount(frames * channels);
     a.resetIterators();
     for (unsigned int i = 0; i < frames * channels; ++i) {
@@ -41,13 +42,14 @@ KeyFinder::AudioData to_audio(const float* data, unsigned int frames, unsigned i
 
 // Feeds `samples` to libkeyfinder's progressive API in chunks of `chunk_frames`;
 // one chunk covering the whole track is exactly what keyOfAudio() does.
-Analysis analyse(const std::vector<float>& samples, unsigned int channels, unsigned int chunk_frames) {
+Analysis analyse(const std::vector<float>& samples, unsigned int channels, unsigned int chunk_frames,
+                 unsigned int rate = kRate) {
     KeyFinder::KeyFinder kf;
     KeyFinder::Workspace ws;
     const auto total_frames = static_cast<unsigned int>(samples.size() / channels);
     for (unsigned int f = 0; f < total_frames; f += chunk_frames) {
         const unsigned int n = std::min(chunk_frames, total_frames - f);
-        kf.progressiveChromagram(to_audio(samples.data() + static_cast<size_t>(f) * channels, n, channels), ws);
+        kf.progressiveChromagram(to_audio(samples.data() + static_cast<size_t>(f) * channels, n, channels, rate), ws);
     }
     kf.finalChromagram(ws);
     return { kf.keyOfChromagram(ws), ws.chromagram->collapseToOneHop() };
@@ -141,9 +143,9 @@ TEST_CASE("the chunked analyser gives silence when nothing or only silence arriv
     CHECK_FALSE(zeros.empty());
 }
 
-TEST_CASE("the chunked analyser cuts 10 s chunks whatever the decoder's block size") {
-    // 30 s of stereo: three full chunks. The analyser must equal feeding
-    // libkeyfinder 10 s chunks directly, bit for bit, for any block size,
+TEST_CASE("the chunked analyser cuts 441000-frame chunks whatever the decoder's block size") {
+    // 30 s of stereo at 44.1 kHz: three full chunks of 10 s. The analyser must
+    // equal feeding libkeyfinder such chunks directly, bit for bit, for any block size,
     // including blocks that straddle a chunk boundary.
     const std::vector<float> s = track(kKeys[4], 2);   // A minor
     const Analysis reference = analyse(s, 2, 10 * kRate);
@@ -154,6 +156,27 @@ TEST_CASE("the chunked analyser cuts 10 s chunks whatever the decoder's block si
         CHECK(a.chroma() == reference.chroma);
     }
     CHECK(reference.key == KeyFinder::A_MINOR);
+}
+
+TEST_CASE("the chunked analyser cuts chunks by frames, so hi-res needs no more memory per chunk") {
+    // 192 kHz, 24 s mono: chunks of kChunkFrames (2.3 s here, not 10 s), bit
+    // for bit as feeding libkeyfinder 441000-frame chunks directly, and the
+    // key of whole-track analysis at that rate (HANDOFF.md 3.16).
+    constexpr unsigned int kHiRes = 192000;
+    const std::vector<float> s = test_synth::cadence(9, true, kHiRes, 1, 1.5, 4);   // A minor
+    const Analysis reference = analyse(s, 1, foo_musical_key::core::kChunkFrames, kHiRes);
+    const Analysis whole = analyse(s, 1, static_cast<unsigned int>(s.size()), kHiRes);
+    ChunkedKeyAnalyser a;
+    for (size_t f = 0; f < s.size(); f += 4096)
+        a.add_interleaved(s.data() + f, static_cast<unsigned int>((std::min)(size_t{4096}, s.size() - f)), 1, kHiRes);
+    CHECK(a.finish() == reference.key);
+    CHECK(a.chroma() == reference.chroma);
+    CHECK(reference.key == whole.key);
+    CHECK(reference.key == KeyFinder::A_MINOR);
+    const double distance = relative_chroma_distance(whole.chroma, reference.chroma);
+    std::printf("streaming: 192 kHz, chunk %u frames: chroma distance %.3g\n",
+                foo_musical_key::core::kChunkFrames, distance);
+    CHECK(distance < 0.01);
 }
 
 TEST_CASE("the chunked analyser handles a track shorter than one chunk and a partial last chunk") {

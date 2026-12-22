@@ -65,7 +65,7 @@ public:
     }
 
     void get_item_name(unsigned /*idx*/, pfc::string_base& out) override {
-        out = "Detect key manually\u2026";
+        out = "Detect key manually\xE2\x80\xA6";
     }
 
     bool get_item_description(unsigned /*idx*/, pfc::string_base& out) override {

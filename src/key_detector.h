@@ -9,15 +9,20 @@
 struct TrackKey {
     KeyFinder::key_t key    = KeyFinder::SILENCE;  // SILENCE: no tonal content
     bool             failed = false;               // decode or libkeyfinder error
+    bool             out_of_memory = false;        // failed because memory ran out
     double           seconds = 0.0;                // time to decode and analyse it
 };
 
-// How many tracks detect_keys() should analyse at once: one per logical core
-// (pfc::getOptimalWorkerThreadCount()), at most 32 on x64 and 16 on x86
-// (memory per worker), or 1 if any track's input says that
-// parallel reads are slow for it (input_entry::flag_parallel_reads_slow, an
-// optical drive for example).
-unsigned default_workers(const std::vector<metadb_handle_ptr>& tracks);
+// How many tracks detect_keys() should analyse at once: the setting
+// "Tracks analysed at once" (`setting`, 0 = all processor threads, one per logical
+// processor, at most 16 in the 32-bit build) capped at the logical
+// processors (core::resolve_worker_count),
+// or 1 if any track's input says that parallel reads are slow for it
+// (input_entry::flag_parallel_reads_slow, an optical drive for example);
+// then *slow_reads, if given, becomes true, so the caller can tell the user
+// why their setting was not used.
+unsigned default_workers(const std::vector<metadb_handle_ptr>& tracks, long long setting,
+                         bool* slow_reads = nullptr);
 
 // Detects the key of every track, `workers` at a time (HANDOFF.md 3.16).
 // With 1 worker or 1 track it runs on the calling thread, with per-track

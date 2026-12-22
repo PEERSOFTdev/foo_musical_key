@@ -56,6 +56,7 @@ Open **Preferences > Tools > Musical Key Analyser** to configure:
 - **Notation** — Standard (flats) / Standard (sharps) / Camelot / Open Key / Custom
 - **Skip tracks that already have a key tag** — do not re-analyse tracks whose tag field is already populated
 - **Automatically write key tag to file after detection** — after committing to the DB, also write the tag into the audio file immediately
+- **Tracks analysed at once** — *All processor threads* (the default, and the fastest) or any number from 1 up to the computer's processor threads; fewer leaves more of the computer free during large batches
 - **Custom key codes** — when Custom notation is selected, a 24-field grid lets you define your own string for each of the 24 keys; a *Load preset* button populates the grid from any built-in notation
 
 A **Help** button links to this repository.

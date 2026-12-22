@@ -16,6 +16,23 @@
 
 namespace foo_musical_key::core {
 
+// The number of tracks to analyse at once from the user's setting
+// ("Tracks analysed at once": 0 = all processor threads, the default) and
+// the machine's logical processors. 0 means one per logical processor; it is
+// stored as 0 rather than as a number so it follows the machine when the
+// profile moves. A stored count above the logical processors (settings from
+// a bigger machine) is lowered to them. The user chose the maximum as the
+// default, since no smarter "automatic" rule was justified, and the logical
+// processors as the only ceiling, so everyone can try as many as their
+// machine has (HANDOFF.md 3.16). No build needs a lower one: with chunks of
+// a fixed frame count a worker takes about 7 MB at any sample rate, so even
+// 64 workers fit 32-bit foobar2000's address space.
+inline unsigned resolve_worker_count(long long setting, unsigned logical_processors) {
+    const unsigned logical = (std::max)(1u, logical_processors);
+    if (setting <= 0) return logical;
+    return static_cast<unsigned>((std::min)(setting, static_cast<long long>(logical)));
+}
+
 // Runs task(i) for every i in [0, count) exactly once, on `workers` threads
 // (at least 1, at most count), in index order of start. The calling thread
 // waits and calls tick() about every `tick_interval` and once at the end;

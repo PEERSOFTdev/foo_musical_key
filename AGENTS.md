@@ -61,6 +61,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 - Parallel analysis (`detect_keys` in `src/key_detector.cpp`): worker threads must not touch `threaded_process_status`, the hint list or the settings; only the `threaded_process` thread does. Keep `core::make_fftw_thread_safe()` in its start-up `initquit`, before any libkeyfinder use (`HANDOFF.md` 3.16).
 - Settings must stay plain `cfg_int`/`cfg_string` (`cfg_var_legacy` at target 80); `cfg_var_modern` crashes foobar2000 1.6. Read settings on the main thread only; the batch worker uses the snapshot taken in `key_detection_thread::start()`.
 - Do not use the installs in `..\fb2k-test\x64` and `..\fb2k-test\x86`: they belong to the foo_codepage_fixer project's tests.
+- The project compiles without `/utf-8`: write non-ASCII text in narrow string literals as explicit UTF-8 bytes (`"\xE2\x80\xA6"` for an ellipsis), never as `\u` escapes or raw characters, which become the system's ANSI code page (`HANDOFF.md` 3.16).
 
 ## Beads and handoff
 
@@ -89,7 +90,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 | MIDI output | `src/midi_output.cpp` | Win32 `midiOut*` wrapper |
 | K-S algorithm | `src/core/key_profile.h` | pitch-class histogram matching |
 | Tag write | `src/file_info_filter_key.cpp` | async file tag mutation |
-| Preferences | `src/preferences.cpp` | tag name, notation, grid custom codes |
+| Preferences | `src/preferences.cpp` | tag name, notation, tracks analysed at once, grid custom codes |
 | Notations | `src/core/key_notations.h` | Standard flats/sharps, Camelot, Open Key, Custom tables |
 | Custom codes | `src/core/custom_codes.h` | stored tab-separated form, key → tag text for every notation |
 | Index mappings | `src/core/key_mapping.h` | preferences grid slots, notation migration, key → tonic |
