@@ -134,6 +134,15 @@ pwsh -NoProfile -File .\scripts\fb2k-detect-test.ps1 -Target x86-1.6    # one ta
 
 Writes four 12-second WAV files with known keys (C major, A minor, Eb major, F# minor) into `..\fb2k-test\musical-key\detect-audio`, then, with the same throwaway installs and precautions as above, has the component's self-test run the context menu command "Detect key" on them by its GUID. With the default settings each file must get the key in Standard (flats) notation in foobar2000's database: C, Am, Eb, Gbm. The files themselves are not written.
 
+## Comparing whole-track and chunked detection
+
+```powershell
+pwsh -NoProfile -File .\scripts\fb2k-compare-test.ps1                                # 8 generated cadences, must all agree
+pwsh -NoProfile -File .\scripts\fb2k-compare-test.ps1 -MusicDir D:\Music -Limit 300  # real files, read only
+```
+
+Has the component's self-test (`FMK_SELFTEST_COMPARE_DIR`) decode every file below the folder that foobar2000 can play, first subsong only, and analyse it both whole-track (the detector up to v1.2.1) and in 10-second chunks (the detector now); see `HANDOFF.md` 6.2. No tags are written. It prints how many keys agree, the chroma distances, each key's margin over the runner-up (a small margin is a near-tie), and every file whose keys differ; all results go to `..\fb2k-test\musical-key\compare-results.tsv`. The whole-track side holds the track in memory as v1.2.1 did, so it is capped by sample count: `-MaxWholeMinutes` in minutes of 44.1 kHz stereo (default 10 on x64, 5 on x86), which a hi-res or multichannel track reaches sooner; longer tracks get only the chunked side, as do tracks whose channel count changes partway, which the whole-track path would misread. It runs on x64 unless `-Target x86` is given. Files whose data is only in the cloud (OneDrive Files On-Demand) are left out and counted, so nothing is downloaded; symbolic links and junctions are not followed. Folders that cannot be read (no access, or a path too long for Windows) are listed with their Windows error, and the run ends "COMPLETED WITH WARNINGS". A run that analyses no file fails. Same precautions as above; foobar2000 and its progress window stay open, minimised, for the whole run.
+
 ## Checking the manual dialog's focus
 
 ```powershell

@@ -58,50 +58,9 @@ function Finish([bool]$ok, [string]$text) {
     if ($ok) { exit 0 } else { exit 1 }
 }
 
-# Same cadence as tests/synth.h (kept in step by hand; the unit tests show
-# that libkeyfinder detects these keys from exactly this signal). Compiled C#,
-# because a PowerShell loop would take minutes for 4 x 529,200 samples.
-Add-Type -TypeDefinition @'
-using System;
-using System.IO;
-public static class FmkCadence {
-    static double Hz(int note) { return 440.0 * Math.Pow(2.0, (note - 69) / 12.0); }
-    public static void WriteWav(string path, int tonic, bool minor) {
-        const int rate = 44100; const double secondsPerChord = 1.5; const int repeats = 2;
-        int[][] chords = minor
-            ? new[] { new[]{0,1}, new[]{5,1}, new[]{7,0}, new[]{0,1} }   // {root, minor triad}
-            : new[] { new[]{0,0}, new[]{5,0}, new[]{7,0}, new[]{0,0} };
-        int chordFrames = (int)(secondsPerChord * rate);
-        int fade = rate / 100;
-        int total = chordFrames * 4 * repeats;
-        var pcm = new short[total];
-        int pos = 0;
-        for (int r = 0; r < repeats; ++r)
-            for (int c = 0; c < 4; ++c) {
-                int rootPc = (tonic + chords[c][0]) % 12;
-                int third = chords[c][1] == 1 ? 3 : 4;
-                int[] notes = { 48 + rootPc, 60 + rootPc, 60 + rootPc + third, 60 + rootPc + 7 };
-                for (int f = 0; f < chordFrames; ++f) {
-                    double t = (double)f / rate, v = 0;
-                    foreach (int n in notes) { double hz = Hz(n); for (int h = 1; h <= 6; ++h) v += Math.Sin(6.283185307179586 * hz * h * t) / h; }
-                    double env = 1.0;
-                    if (f < fade) env = (double)f / fade;
-                    else if (f >= chordFrames - fade) env = (double)(chordFrames - f) / fade;
-                    double s = v * env * 0.08;
-                    pcm[pos++] = (short)Math.Round(Math.Max(-1.0, Math.Min(1.0, s)) * 32767);
-                }
-            }
-        using (var w = new BinaryWriter(File.Create(path))) {
-            int data = total * 2;
-            w.Write(new[]{(byte)'R',(byte)'I',(byte)'F',(byte)'F'}); w.Write(36 + data);
-            w.Write(new[]{(byte)'W',(byte)'A',(byte)'V',(byte)'E',(byte)'f',(byte)'m',(byte)'t',(byte)' '});
-            w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
-            w.Write(new[]{(byte)'d',(byte)'a',(byte)'t',(byte)'a'}); w.Write(data);
-            foreach (short s in pcm) w.Write(s);
-        }
-    }
-}
-'@
+# The test files come from FmkCadence in fb2k-common.ps1 (the cadence of
+# tests/synth.h); 2 repeats make 12 s, one full analysis chunk plus 2 s.
+$CadenceRepeats = 2
 
 # File name -> tonic pitch class, minor, expected tag in Standard (flats).
 $Cases = @(
@@ -120,7 +79,7 @@ function New-TestAudio {
     # Fresh every run, so no stale file can carry a tag from earlier runs.
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
     New-Item -ItemType Directory -Path $dir | Out-Null
-    foreach ($c in $Cases) { [FmkCadence]::WriteWav((Join-Path $dir $c.File), $c.Tonic, $c.Minor) }
+    foreach ($c in $Cases) { [FmkCadence]::WriteWav((Join-Path $dir $c.File), $c.Tonic, $c.Minor, $CadenceRepeats) }
     & $log "generated $($Cases.Count) test files in $dir"
     return $dir
 }

@@ -13,7 +13,7 @@ Last updated: 2026-12-13.
   on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 41 doctest unit test cases (468 assertions) over `src/core/`, including
+- 45 doctest unit test cases (498 assertions) over `src/core/`, including
   whole-track libkeyfinder detection of generated audio and its comparison
   with chunked analysis (3.14), run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
@@ -125,8 +125,8 @@ v1.2.1 needed far more than the two copies estimated above (3.14): the
 that, which matches the 2–3 GB users reported. The measuring script was a
 one-off in the session's scratchpad, not in the repository.
 
-Not yet measured: keys on real tracks against the old whole-track path
-(6.2).
+Keys on real tracks match the old whole-track path: 134 of 134 tracks of the
+user's sample (3.15, 6.2).
 
 ### 3.6 Manual dialog: one note is a major/minor tie
 
@@ -401,6 +401,69 @@ Read in the vcpkg build tree (`buildtrees/libkeyfinder/src/2.2.8-*/src`),
   the remainder path is still covered. The detector's 10 s chunk is about
   3.5 MB (3.5), against about 424 MB for a 5-minute stereo track before.
 
+### 3.15 Comparison mode: whole-track against chunked on any files
+
+`scripts/fb2k-compare-test.ps1` (self-test `FMK_SELFTEST_COMPARE_DIR`) has a
+throwaway foobar2000 decode each playable file below a folder once, on a
+`threaded_process` worker like "Detect key", through the detector's own
+decode loop (`decode_into` in `src/key_detector.cpp`), and feed it to both
+the whole-track analysis of v1.2.1 and the chunked one
+(`core::KeyComparison`). It only reads files. Per file it reports both keys,
+each key's margin (best minus second-best cosine similarity, computed as
+libkeyfinder's `KeyClassifier::classify()` does, `core::score_key`) and the
+chroma distance. Limits: first subsong only, as the input numbers it (cue
+sheets count from 1); the whole-track side, which peaks at about 5.5 times
+its samples as `double` (3.5), is capped by sample count, 10 minutes of
+44.1 kHz stereo on x64 and 5 on x86, so hi-res and multichannel tracks reach
+the cap sooner and then get only the chunked side.
+
+The first version, never committed, had three faults that the code review
+found: it skipped every reparse point, and OneDrive marks every file and
+folder as one (even those kept on the device), so a OneDrive music folder
+would have given 0 files and "completed"; it opened subsong 0, which cue
+sheets do not have; and it capped by minutes, not memory. Now only symbolic
+links and junctions are skipped, cloud-only files are left out and counted
+(reading them would download them), and a run with no file analysed fails.
+A second review round found two more: folders that `FindFirstFileW` could
+not open (no access, a path over 260 characters) were left out without a
+word, and a track whose channel count changes partway would have been
+misread by the whole-track side (`PcmCollector` keeps the first block's
+count, as v1.2.1 did), showing up as a false difference. Now unreadable
+folders are listed with their Windows error ("COMPLETED WITH WARNINGS"),
+and such a track gets only the chunked side, reported as "channel count
+changed" (unit test; no such file was at hand for foobar2000).
+
+Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
+
+- Generated cadences, eight 30 s files: 8 of 8 same key, chroma distance
+  median 0.00043, largest 0.00074 (as in the unit tests, 3.14), whole-track
+  margin median 0.039, smallest 0.010.
+- A folder with a WAV in a subfolder with a non-ASCII name, a fake
+  `cover.jpg` and a `readme.txt`: 1 analysed, 2 counted as not audio, the
+  relative path reported correctly.
+- After the review fixes: the generated cadences again 8 of 8 with the same
+  figures; a folder with a two-track cue sheet over one of them and a
+  junction to the cadence folder analysed the cue's first track (15 s) and
+  the WAV, both Am both ways, and skipped the junction as a link.
+- After the second round: a folder with a subfolder denied to the user
+  analysed the readable file and listed the subfolder with Windows error 5.
+- The user's OneDrive music folder (every file and folder a reparse point,
+  all kept on the device), `-Limit 3`: the walk went through it, 3 MP3s in
+  a subfolder with a non-ASCII name analysed, all the same key both ways, 1
+  file counted as not audio, no file counted as cloud-only and no link
+  skipped.
+- `fb2k-detect-test.ps1` still passes on 2.26.3 (x64, x86) and 1.6.20 with
+  the shared decode loop.
+- The user's music sample (`music_sample/`, ignored by Git: 135 MP3 and 1
+  FLAC of many genres, chosen by the user): 136 analysed, 0 errors; 134
+  compared both ways (9.1 hours of audio), all 134 the same key; 2 (12 and
+  77 minutes) were over the cap and got only the chunked side. Chroma
+  distance median 0.00004, largest 0.00015, smaller than on the cadences
+  because real tracks are longer and denser. Whole-track margin median
+  0.0075, smallest 0.000013; 10 tracks had a margin under 0.001, and no
+  margin moved by more than 0.0000048 between the two analyses, so even the
+  closest near-tie kept its key. The run took about 4 minutes.
+
 ## 4. Not verified
 
 - Automatic tag writing to files (option "write tags automatically") after
@@ -431,16 +494,15 @@ Read in the vcpkg build tree (`buildtrees/libkeyfinder/src/2.2.8-*/src`),
   opposed to the `threaded_process` thread? The v1.2.0 note says no; the SDK
   is generally believed to allow it for non-main-thread services. Needs a
   source or a test before parallel analysis is retried.
-- **6.2** Does a streaming (chunked) chromagram give the same key as
-  `keyOfAudio()` on the whole track? The baseline now exists (3.1: whole-track
-  keys of the generated cadences in `tests/test_pcm_collector.cpp`); the
-  streaming path must reproduce them. libkeyfinder offers
-  `progressiveChromagram()` / `finalChromagram()` / `keyOfChromagram()` for it.
-  Reading the source (3.14) shows it cannot be bit-identical: the low-pass
-  filter restarts at every chunk boundary. On generated cadences the key
-  never changed, and from 1 s chunks on the chroma vectors stay within 0.5 %
-  (3.14). Still open: real tracks, especially ones close to a tie between two
-  keys, where a small chroma change could flip the result.
+- **6.2** *Answered 2026-12-22:* does a streaming (chunked) chromagram give
+  the same key as `keyOfAudio()` on the whole track? Yes, in practice. It
+  cannot be bit-identical, because libkeyfinder's low-pass filter restarts at
+  every chunk boundary (3.14), but with 10 s chunks the key never changed:
+  not on the generated cadences (3.14, 3.15) and not on 134 real tracks of
+  the user's sample, including near-ties with a margin of 0.000013, where the
+  margins moved by at most 0.0000048 (3.15). A larger sample could still turn
+  up a track whose margin is smaller than that; it would be a coin toss
+  either way, not a fault of streaming.
 - **6.3** How does a third-party component get listed on foobar2000.org?
   Not documented on the site; ask the maintainer or on Hydrogenaudio.
 - **6.4** *Closed:* keep the SDK in `foobar2000-sdk/` (not fetched at build
@@ -463,6 +525,7 @@ Read in the vcpkg build tree (`buildtrees/libkeyfinder/src/2.2.8-*/src`),
    the focus fix (3.12).)
 3. Streaming chromagram to cut memory: the detector streams, and peak memory
    in foobar2000 fell from 2.2 GB to 65 MB on a 10-minute track (3.5).
-   Before a release: a side-by-side comparison mode in the self-test, run on
-   the user's tracks (6.2). Then retry parallel analysis (3.4, 6.1).
+   Keys match the whole-track path on the user's sample (6.2). Before a
+   release: move the one-off memory measurement into `scripts/`. Then retry
+   parallel analysis (3.4, 6.1).
 4. Listing on foobar2000.org (6.3), `LEGAL.md`.

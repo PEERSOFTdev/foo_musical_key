@@ -2,6 +2,7 @@
 #include "preferences.h"
 #include "guids.h"
 #include "key_detection_thread.h"
+#include "key_detector.h"
 #include "manual_key_dialog.h"
 #include "core/custom_codes.h"
 #include <algorithm>
@@ -30,6 +31,20 @@
 //   until every file has the key tag (or a watchdog expires), and add one
 //   "detect=<file name>|<tag value as hex>" line per file plus
 //   "detect_complete=1|0" to the report (scripts\fb2k-detect-test.ps1).
+// - FMK_SELFTEST_COMPARE_DIR=<folder>, together with the report: decode every
+//   file below <folder> that foobar2000 can play (first subsong only) and
+//   analyse it both whole-track and in chunks, reading the files only (no
+//   tags). First "compare_unreadable=<folder hex>|<GetLastError>" for each
+//   folder that could not be listed, then one line per file,
+//   "compare=<relative path as hex>|<whole key, -1 if longer than the cap,
+//   -2 if the channel count changed>|<chunked key>|<whole margin>|<chunked
+//   margin>|<chroma distance>|<seconds>" or "compare_error=<path hex>|
+//   <message hex>", then counts (files not audio, cloud-only files and links
+//   left out) and "compare_complete=1|0". Optional: FMK_SELFTEST_COMPARE_MAX_MINUTES
+//   (whole-track cap in minutes of 44.1 kHz stereo, counted as samples;
+//   default 10 on x64, 5 on x86) and FMK_SELFTEST_COMPARE_LIMIT (stop after
+//   that many files).
+//   scripts\fb2k-compare-test.ps1, HANDOFF.md 6.2.
 // - FMK_SELFTEST_OPEN_MANUAL_FILE=<audio file>, together with the report:
 //   open the manual (piano) dialog for that file exactly as the context menu
 //   does, and finish the report only when the dialog is closed
@@ -190,6 +205,193 @@ void start_detect_check(const std::wstring& report_path, std::string report,
         }));
 }
 
+// ---- Whole-track against chunked analysis (FMK_SELFTEST_COMPARE_DIR) ----
+
+// The whole-track side holds the track in memory as v1.2.1 did, peaking at
+// about 5.5 times its samples as double (HANDOFF.md 3.5). Default caps, in
+// samples (frames x channels): 10 minutes of 44.1 kHz stereo on x64 (about
+// 2.3 GB peak), 5 on x86 (about 0.8 GB of its address space). Tracks with
+// more samples get only the chunked side.
+constexpr unsigned long long kCompareMaxWholeSamples =
+    (sizeof(void*) == 8 ? 10ull : 5ull) * 60 * 44100 * 2;
+
+void append_report(const std::wstring& report_path, const std::string& text) {
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, report_path.c_str(), L"ab") == 0 && file) {
+        fwrite(text.data(), 1, text.size(), file);
+        fclose(file);
+    }
+}
+
+std::string utf8(const std::wstring& text) {
+    return pfc::stringcvt::string_utf8_from_wide(text.c_str()).get_ptr();
+}
+
+struct FileWalk {
+    std::vector<std::wstring> files;   // full paths
+    size_t links      = 0;             // symbolic links and junctions, not followed
+    size_t cloud_only = 0;             // OneDrive and similar: not on the disk
+    // Folders that could not be listed (no access, or a path too long for
+    // the API), with GetLastError(): reported, so a run cannot quietly
+    // leave out part of the folder.
+    std::vector<std::pair<std::wstring, DWORD>> unreadable;
+};
+
+// Every file below `folder`, recursively. Symbolic links and junctions are
+// not followed, so a loop cannot trap the walk. Other reparse points are
+// walked: OneDrive marks every file and folder as one, even those kept on
+// the device. Files whose data is only in the cloud are counted and left
+// out, because reading them would download them.
+void list_files(const std::wstring& folder, FileWalk& walk) {
+    WIN32_FIND_DATAW found = {};
+    const HANDLE search = FindFirstFileW((folder + L"\\*").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) {
+        walk.unreadable.emplace_back(folder, GetLastError());
+        return;
+    }
+    do {
+        const std::wstring name = found.cFileName;
+        if (name == L"." || name == L"..") continue;
+        const DWORD attributes = found.dwFileAttributes;
+        if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+            (found.dwReserved0 == IO_REPARSE_TAG_SYMLINK || found.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT)) {
+            ++walk.links;
+            continue;
+        }
+        const std::wstring path = folder + L"\\" + name;
+        if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
+            list_files(path, walk);
+        } else if (attributes & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_OFFLINE)) {
+            ++walk.cloud_only;
+        } else {
+            walk.files.push_back(path);
+        }
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+}
+
+// The whole-track key, or why there is none: -1 over the memory cap, -2 the
+// channel count changed mid-track (the script names both).
+std::string whole_field(const foo_musical_key::core::ComparisonResult& r) {
+    using foo_musical_key::core::WholeSkip;
+    switch (r.whole_skipped) {
+    case WholeSkip::too_long:         return "-1";
+    case WholeSkip::channels_changed: return "-2";
+    case WholeSkip::none:             break;
+    }
+    return std::to_string(r.whole.best);
+}
+
+std::string number(double value) {
+    char text[32];
+    snprintf(text, sizeof(text), "%.6g", value);
+    return text;
+}
+
+// Decodes each file once on a threaded_process worker, as "Detect key" does
+// (whether our own threads may decode is open, HANDOFF.md 6.1), and reports
+// both keys. Reads files only: nothing goes through key_detection_thread,
+// which would write tags. One report line per file, appended as it finishes,
+// so a crash or a timeout keeps the results so far.
+class compare_run : public threaded_process_callback {
+public:
+    compare_run(std::wstring report_path, std::wstring folder, unsigned long long max_whole_samples, size_t limit)
+        : m_report_path(std::move(report_path)), m_folder(std::move(folder)),
+          m_max_whole_samples(max_whole_samples), m_limit(limit) {}
+
+    void run(threaded_process_status& status, abort_callback& abort) override {
+        try {
+            FileWalk walk;
+            list_files(m_folder, walk);
+            for (const auto& [path, error] : walk.unreadable)
+                append_report(m_report_path, "compare_unreadable=" + hex(utf8(path)) + "|" + std::to_string(error) + "\n");
+            std::vector<std::wstring>& files = walk.files;
+            std::sort(files.begin(), files.end());
+            size_t analysed = 0, errors = 0, unsupported = 0;
+            for (size_t i = 0; i < files.size(); ++i) {
+                abort.check();
+                if (m_limit != 0 && analysed + errors >= m_limit) break;
+                pfc::string8 canonical;
+                filesystem::g_get_canonical_path(utf8(files[i]).c_str(), canonical);
+                // Cover art, playlists and the like: not audio to foobar2000.
+                if (!input_entry::g_is_supported_path(canonical)) { ++unsupported; continue; }
+                status.set_item_path(canonical);
+                status.set_progress(i, files.size());
+                const std::string relative = utf8(files[i].substr(m_folder.size() + 1));
+                std::string line;
+                try {
+                    // First subsong only: the first track of a cue sheet or
+                    // other multi-track file.
+                    const foo_musical_key::core::ComparisonResult r =
+                        compare_whole_and_chunked(canonical, m_max_whole_samples, abort);
+                    line = "compare=" + hex(relative)
+                         + "|" + whole_field(r)
+                         + "|" + std::to_string(r.chunked.best)
+                         + "|" + number(r.whole.margin)
+                         + "|" + number(r.chunked.margin)
+                         + "|" + number(r.distance)
+                         + "|" + number(r.seconds) + "\n";
+                    ++analysed;
+                } catch (const foobar2000_io::exception_aborted&) {
+                    throw;
+                } catch (const std::exception& e) {
+                    line = "compare_error=" + hex(relative) + "|" + hex(e.what()) + "\n";
+                    ++errors;
+                }
+                append_report(m_report_path, line);
+            }
+            m_summary = "compare_analysed=" + std::to_string(analysed) + "\n"
+                      + "compare_errors=" + std::to_string(errors) + "\n"
+                      + "compare_unsupported=" + std::to_string(unsupported) + "\n"
+                      + "compare_cloud_only=" + std::to_string(walk.cloud_only) + "\n"
+                      + "compare_links=" + std::to_string(walk.links) + "\n"
+                      + "compare_complete=1\n";
+        } catch (const foobar2000_io::exception_aborted&) {
+            m_summary = "compare_complete=0\ncompare_failure=" + hex("aborted") + "\n";
+        } catch (const std::exception& e) {
+            m_summary = "compare_complete=0\ncompare_failure=" + hex(e.what()) + "\n";
+        }
+    }
+
+    void on_done(HWND, bool) override {
+        append_report(m_report_path, m_summary + "report_complete=1\n");
+        standard_commands::main_exit();
+    }
+
+private:
+    const std::wstring m_report_path;
+    const std::wstring m_folder;
+    const unsigned long long m_max_whole_samples;
+    const size_t       m_limit;
+    std::string        m_summary = "compare_complete=0\ncompare_failure=" + hex("no result") + "\n";
+};
+
+void start_compare(const std::wstring& report_path, const std::string& report, std::wstring folder) {
+    while (!folder.empty() && (folder.back() == L'\\' || folder.back() == L'/')) folder.pop_back();
+    const DWORD attributes = GetFileAttributesW(folder.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        finish(report_path, report + "compare_complete=0\ncompare_failure=" + hex("folder not found") + "\n");
+        return;
+    }
+    // Override in minutes of 44.1 kHz stereo, converted to the same sample count.
+    unsigned long long max_samples = kCompareMaxWholeSamples;
+    const std::wstring max_text = environment_value(L"FMK_SELFTEST_COMPARE_MAX_MINUTES");
+    if (!max_text.empty()) max_samples = static_cast<unsigned long long>(_wtof(max_text.c_str()) * 60 * 44100 * 2);
+    const std::wstring limit_text = environment_value(L"FMK_SELFTEST_COMPARE_LIMIT");
+    const size_t limit = limit_text.empty() ? 0 : static_cast<size_t>(_wtoi64(limit_text.c_str()));
+
+    // The settings part first; compare_run appends the rest.
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, report_path.c_str(), L"wb") == 0 && file) {
+        fwrite(report.data(), 1, report.size(), file);
+        fclose(file);
+    }
+    threaded_process::g_run_modeless(
+        fb2k::service_new<compare_run>(report_path, std::move(folder), max_samples, limit),
+        threaded_process::flag_show_abort | threaded_process::flag_show_progress | threaded_process::flag_show_item,
+        core_api::get_main_window(), "Comparing whole-track and chunked key detection\u2026");
+}
+
 void run_self_test(const std::wstring& report_path) {
     using namespace foo_musical_key;
     if (environment_value(L"FMK_SELFTEST_SET_SETTINGS") == L"1") {
@@ -208,6 +410,12 @@ void run_self_test(const std::wstring& report_path) {
     report += "skip_existing=" + std::to_string(cfg_skip_existing.get()) + "\n";
     report += "auto_write=" + std::to_string(cfg_auto_write.get()) + "\n";
     report += "custom_codes_hex=" + hex(cfg_custom_codes.get().get_ptr()) + "\n";
+
+    const std::wstring compare_dir = environment_value(L"FMK_SELFTEST_COMPARE_DIR");
+    if (!compare_dir.empty()) {
+        start_compare(report_path, report, compare_dir);
+        return;
+    }
 
     const std::wstring detect_dir = environment_value(L"FMK_SELFTEST_DETECT_DIR");
     if (!detect_dir.empty()) {

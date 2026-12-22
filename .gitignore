@@ -21,6 +21,9 @@ vcpkg_installed/
 dist/
 *.fb2k-component
 
+# The user's own music for local test runs: copyrighted, never committed
+/music_sample/
+
 # Compiled resources
 *.aps
 

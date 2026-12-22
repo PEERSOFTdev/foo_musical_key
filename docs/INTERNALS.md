@@ -155,7 +155,7 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
 | `src/self_test.cpp` | test hooks for the throwaway-foobar2000 scripts (`FMK_SELFTEST_*`), inert for users |
-| `scripts/fb2k-*.ps1` | throwaway-foobar2000 checks: load (`fb2k-smoke`), settings (`fb2k-settings-test`), detection (`fb2k-detect-test`), manual-dialog focus (`fb2k-focus-test`), shared code (`fb2k-common`) |
+| `scripts/fb2k-*.ps1` | throwaway-foobar2000 checks: load (`fb2k-smoke`), settings (`fb2k-settings-test`), detection (`fb2k-detect-test`), whole-track against chunked detection (`fb2k-compare-test`), manual-dialog focus (`fb2k-focus-test`), shared code (`fb2k-common`) |
 | `src/stdafx.*` | precompiled header setup |
 | `src/foo_musical_key.rc` / `src/resource.h` | Windows resource metadata |
 | `foo_musical_key.vcxproj` | main project and vcpkg integration |

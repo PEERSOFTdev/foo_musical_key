@@ -10,10 +10,12 @@
 #include <keyfinder/keyfinder.h>
 #include <keyfinder/workspace.h>
 #include "core/chunked_analyser.h"
+#include "core/key_comparison.h"
 #include "core/pcm_collector.h"
 #include "synth.h"
 
 using foo_musical_key::core::kKeyFinderSampleScale;
+using foo_musical_key::core::relative_chroma_distance;
 
 namespace {
 
@@ -51,15 +53,6 @@ Analysis analyse(const std::vector<float>& samples, unsigned int channels, unsig
     return { kf.keyOfChromagram(ws), ws.chromagram->collapseToOneHop() };
 }
 
-// Euclidean distance between two chroma vectors, relative to the length of `reference`.
-double relative_distance(const std::vector<double>& reference, const std::vector<double>& other) {
-    double diff = 0.0, norm = 0.0;
-    for (size_t i = 0; i < reference.size(); ++i) {
-        diff += (reference[i] - other[i]) * (reference[i] - other[i]);
-        norm += reference[i] * reference[i];
-    }
-    return std::sqrt(diff / norm);
-}
 
 struct KeyCase { int tonic; bool minor; };
 // The keys of the whole-track baseline in test_pcm_collector.cpp.
@@ -103,7 +96,7 @@ TEST_CASE("chunked analysis detects the same key as whole-track analysis") {
                 const Analysis chunked = analyse(s, channels, chunk);
                 CHECK(chunked.key == whole.key);
                 REQUIRE(chunked.chroma.size() == whole.chroma.size());
-                const double distance = relative_distance(whole.chroma, chunked.chroma);
+                const double distance = relative_chroma_distance(whole.chroma, chunked.chroma);
                 // Measured 2026-12-22: 0.0049 at 1 s chunks, 0.00074 at 10 s,
                 // falling with chunk size as boundaries get fewer. The bound
                 // catches a change in libkeyfinder or in how chunks are fed.
@@ -209,4 +202,82 @@ TEST_CASE("the chunked analyser reads a block with another channel count within 
     CHECK(mixed.finish() == reference);
     CHECK(mixed.chroma() == all_stereo.chroma());
     CHECK(reference == KeyFinder::G_MAJOR);
+}
+
+// --- core::score_key and core::KeyComparison, for the self-test's comparison
+
+using foo_musical_key::core::KeyComparison;
+using foo_musical_key::core::score_key;
+
+TEST_CASE("score_key picks libkeyfinder's key and a positive margin") {
+    for (const KeyCase& k : kKeys) {
+        CAPTURE(k.tonic);
+        CAPTURE(k.minor);
+        const std::vector<float> s = test_synth::cadence(k.tonic, k.minor, kRate, 1);
+        const Analysis whole = analyse(s, 1, static_cast<unsigned int>(s.size()));
+        const foo_musical_key::core::KeyScore score = score_key(whole.chroma);
+        CHECK(score.best == whole.key);
+        CHECK(score.margin > 0.0);
+    }
+}
+
+TEST_CASE("score_key gives silence with no margin for empty or all-zero chroma") {
+    CHECK(score_key({}).best == KeyFinder::SILENCE);
+    const foo_musical_key::core::KeyScore zeros = score_key(std::vector<double>(BANDS, 0.0));
+    CHECK(zeros.best == KeyFinder::SILENCE);
+    CHECK(zeros.margin == 0.0);
+}
+
+TEST_CASE("KeyComparison reports both analyses of one decode, and skips the whole side past its cap") {
+    // 30 s stereo, fed in decoder-sized blocks: the whole side must equal
+    // whole-track analysis and the chunked side the detector's analyser.
+    const std::vector<float> s = track(kKeys[5], 2);   // F# minor
+    const Analysis whole = analyse(s, 2, static_cast<unsigned int>(s.size() / 2));
+    ChunkedKeyAnalyser detector;
+    const KeyFinder::key_t detected = run_analyser(detector, s, 2, 4096);
+
+    KeyComparison both(60ull * kRate * 2);   // samples: 60 s of stereo
+    for (size_t f = 0; f < s.size() / 2; f += 4096) {
+        const auto n = static_cast<unsigned int>((std::min)(size_t{4096}, s.size() / 2 - f));
+        both.add_interleaved(s.data() + f * 2, n, 2, kRate);
+    }
+    const foo_musical_key::core::ComparisonResult r = both.finish();
+    CHECK(r.whole_skipped == foo_musical_key::core::WholeSkip::none);
+    CHECK(r.whole.best == whole.key);
+    CHECK(r.chunked.best == detected);
+    CHECK(r.distance == relative_chroma_distance(whole.chroma, detector.chroma()));
+    CHECK(r.seconds == doctest::Approx(30.0));
+
+    // Over the cap: only the chunked side, with the same key. The cap counts
+    // samples, so 30 s of stereo (60 s worth of mono samples) exceeds a cap
+    // of 40 s of mono, as a hi-res or multichannel track would.
+    KeyComparison capped(40ull * kRate);
+    for (size_t f = 0; f < s.size() / 2; f += 4096) {
+        const auto n = static_cast<unsigned int>((std::min)(size_t{4096}, s.size() / 2 - f));
+        capped.add_interleaved(s.data() + f * 2, n, 2, kRate);
+    }
+    const foo_musical_key::core::ComparisonResult c = capped.finish();
+    CHECK(c.whole_skipped == foo_musical_key::core::WholeSkip::too_long);
+    CHECK(c.chunked.best == detected);
+    CHECK(c.distance == 0.0);
+}
+
+TEST_CASE("KeyComparison skips the whole side when the channel count changes mid-track") {
+    // The first 10 s mono, the rest stereo. The whole side would misread the
+    // stereo part with the mono count, so it must not run; the chunked side
+    // reads each block with its own count and still finds the key.
+    const std::vector<float> mono = track(kKeys[0], 1);
+    const std::vector<float> stereo = track(kKeys[0], 2);
+    const size_t split = 10 * kRate;
+    KeyComparison c(60ull * kRate * 2);
+    c.add_interleaved(mono.data(), static_cast<unsigned int>(split), 1, kRate);
+    // An empty block with another count is not a change.
+    c.add_interleaved(stereo.data(), 0, 6, kRate);
+    c.add_interleaved(stereo.data() + split * 2,
+                      static_cast<unsigned int>(stereo.size() / 2 - split), 2, kRate);
+    const foo_musical_key::core::ComparisonResult r = c.finish();
+    CHECK(r.whole_skipped == foo_musical_key::core::WholeSkip::channels_changed);
+    // Both halves are the same cadence, so the key is that of the mono track.
+    CHECK(r.chunked.best == analyse(mono, 1, static_cast<unsigned int>(mono.size())).key);
+    CHECK(r.distance == 0.0);
 }

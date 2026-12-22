@@ -1,7 +1,10 @@
 #pragma once
-// Collects decoded PCM into a KeyFinder::AudioData for whole-track analysis.
-// Pure C++ plus libkeyfinder (no foobar2000 SDK), so the unit tests can feed it
-// generated audio through exactly the path key_detector.cpp uses.
+// Collects decoded PCM into a KeyFinder::AudioData for whole-track analysis,
+// the detector's path up to v1.2.1. Kept as the reference that chunked
+// analysis (chunked_analyser.h) is compared against (key_comparison.h).
+// Pure C++ plus libkeyfinder (no foobar2000 SDK), so the unit tests can feed
+// it generated audio.
+#include <utility>
 #include <keyfinder/audiodata.h>
 #include <keyfinder/constants.h>
 #include <keyfinder/keyfinder.h>
@@ -41,6 +44,10 @@ public:
     bool empty() const { return !m_initialized; }
 
     const KeyFinder::AudioData& audio() const { return m_audio; }
+
+    // Hands the collected audio over (the collector is empty-handed after),
+    // so libkeyfinder can take it without a second copy.
+    KeyFinder::AudioData release_audio() { return std::move(m_audio); }
 
     // Whole-track key; SILENCE when nothing was collected. libkeyfinder errors
     // propagate as KeyFinder::Exception (a std::runtime_error).
