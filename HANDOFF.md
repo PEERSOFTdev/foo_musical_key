@@ -13,8 +13,9 @@ Last updated: 2026-12-13.
   on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 34 doctest unit test cases (381 assertions) over `src/core/`, including
-  whole-track libkeyfinder detection of generated audio, run by
+- 36 doctest unit test cases (446 assertions) over `src/core/`, including
+  whole-track libkeyfinder detection of generated audio and its comparison
+  with chunked analysis (3.14), run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
 - Built against foobar2000 SDK 2026-12-03 in C++20, target 80 (3.7).
 - Loads and keeps its settings in foobar2000 2.26.3 (x64, x86) and 1.6.20
@@ -329,6 +330,45 @@ report written during a run fails it and is quoted.
   foobar2000 checks, signed commit e83fd75 and tag, push, release workflow
   49413683327 succeeded, GitHub release with the .fb2k-component checked.
 
+### 3.14 libkeyfinder's chunked API, read from source (2.2.8)
+
+Read in the vcpkg build tree (`buildtrees/libkeyfinder/src/2.2.8-*/src`),
+2026-12-22, then measured on generated audio (last item).
+
+- `keyOfAudio()` is itself `progressiveChromagram()` on the whole track,
+  then `finalChromagram()`, then classification of the averaged chroma
+  vector. Streaming means calling `progressiveChromagram()` once per chunk
+  with one `Workspace`, so the final steps are the same code.
+- `progressiveChromagram()` takes `AudioData` **by value**, so the whole-track
+  path holds the track twice (our buffer plus the copy): about 424 MB peak
+  for 5 minutes of 44.1 kHz stereo, not the 212 MB in 3.5. Samples are
+  `double` in a `std::deque`.
+- What carries over between chunks and stays exact: the remainder that keeps
+  each chunk a multiple of the downsampling factor, the preprocessed
+  (downsampled) buffer, so FFT frames and hops line up with the whole-track
+  run, and the chromagram, whose hops are appended.
+- What does **not** carry over: the low-pass filter clears its delay line on
+  every call, so each chunk is filtered as if silence surrounded it. Around
+  each chunk boundary about one filter length (161 taps, before downsampling)
+  is wrong on each side. The FFT frames that cover a boundary see a slightly
+  different signal. Hence streaming is close to, but not bit-identical with,
+  whole-track analysis; larger chunks mean fewer boundaries.
+- Memory stays flat: the per-chunk work is the chunk itself, the
+  downsampled buffer (under one FFT frame of 16384 samples) and the chromagram
+  (72 doubles per hop, roughly one hop a second).
+- Measured in `tests/test_streaming.cpp` (x64 and x86 alike, 2026-12-22):
+  the eight 30-second generated cadences, mono and stereo, give the same key
+  chunked as whole, at chunks of 777 and 4096 frames, 1 s and 10 s. The
+  averaged chroma vector moves away from the whole-track one by a relative
+  distance of at most 0.056 (777 frames), 0.022 (4096), 0.0049 (1 s) and
+  0.00074 (10 s); the channel count makes no difference. The test fails if
+  1 s or larger chunks exceed 0.01. It now runs stereo only, at 4096
+  frames, 1 s and 10 s, because the full sweep took 22 s of every test run
+  (now about 10 s); 4096 is not a multiple of the downsampling factor, so
+  the remainder path is still covered. A 10 s chunk of 44.1 kHz stereo is
+  about 7 MB as `double` (14 MB with libkeyfinder's copy), against about
+  424 MB for a 5-minute track today.
+
 ## 4. Not verified
 
 - Automatic tag writing to files (option "write tags automatically") after
@@ -364,8 +404,11 @@ report written during a run fails it and is quoted.
   keys of the generated cadences in `tests/test_pcm_collector.cpp`); the
   streaming path must reproduce them. libkeyfinder offers
   `progressiveChromagram()` / `finalChromagram()` / `keyOfChromagram()` for it.
-  Generated cadences are clean signals, so a check on real tracks is still
-  needed before trusting equivalence.
+  Reading the source (3.14) shows it cannot be bit-identical: the low-pass
+  filter restarts at every chunk boundary. On generated cadences the key
+  never changed, and from 1 s chunks on the chroma vectors stay within 0.5 %
+  (3.14). Still open: real tracks, especially ones close to a tie between two
+  keys, where a small chroma change could flip the result.
 - **6.3** How does a third-party component get listed on foobar2000.org?
   Not documented on the site; ask the maintainer or on Hydrogenaudio.
 - **6.4** *Closed:* keep the SDK in `foobar2000-sdk/` (not fetched at build
