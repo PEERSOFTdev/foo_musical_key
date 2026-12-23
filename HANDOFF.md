@@ -22,8 +22,12 @@ Last updated: 2026-12-23.
   (x86), checked in throwaway installs (3.9, 3.10). v1.2.0 crashed 1.6;
   fixed, with v1.2.0 settings imported on 2.x (3.10). "Detect key" works
   inside foobar2000 on all three (3.11). Both fixes are in v1.2.1.
-- CI is green: run 49159072557 (commit `5c8fdf7`) built, tested and packaged
-  both architectures.
+- CI is green: run 51315564584 (commit `aa046dc`) built, tested (53 of 53)
+  and packaged both architectures, with no annotations. That commit moved
+  `upload-artifact` to v7 and `action-gh-release` to v3, because v4 and v2
+  ran on deprecated Node.js 20 (the previous run warned about it). The
+  release workflow's v3 step runs only on a tag, so the next release is its
+  first real check.
 
 ## 2. How to build and verify
 
@@ -772,4 +776,8 @@ Not verified in foobar2000: a drive whose input reports
    threads", the default, or 1 up to the logical processors; the user's
    decisions of 2026-12-22), checked by the user with NVDA; bead fmk-6sc
    is closed. Not released yet, like the streaming work above.
-4. Listing on foobar2000.org (6.3), `LEGAL.md`.
+4. Listing on foobar2000.org (6.3). (`LEGAL.md` done 2026-12-23: licences
+   read from vcpkg's `share/*/copyright` and `vcpkg.spdx.json` (FFTW:
+   GPL-2.0-or-later), the SDK's licence files and the WTL 10.01 header
+   `atlapp.h` (MS-PL); no network code in `src/`, checked by grep. The
+   `.fb2k-component` holds only the two DLLs, no licence text; open.)

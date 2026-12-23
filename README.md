@@ -118,6 +118,8 @@ This repository is licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).
 
 That license choice is required by the component's dependency on **libkeyfinder**, which is GPL-3.0 licensed.
 
+Third-party licences and privacy (the component collects no data) are described in [LEGAL.md](LEGAL.md).
+
 ## Credits
 
 - [PEERSOFT](https://github.com/PEERSOFTdev) — component author
