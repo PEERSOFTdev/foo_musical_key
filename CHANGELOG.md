@@ -11,6 +11,7 @@ Improvements:
 * "Detect key" analyses several tracks at once, one per processor core, so large selections finish much sooner: on a 24-thread processor, about 5 times as fast with 8 tracks at once and 7 times with 24, with exactly the same keys. The analysis runs at below-normal priority, so playback and other programs stay responsive. Tracks on drives that are slow to read in parallel, such as CDs, are still analysed one at a time, and the progress window and the summary say so.
 * New preference "Tracks analysed at once": all processor threads (the default and the fastest) or any number from 1 up to the computer's processor threads, for leaving more of the computer free during large batches.
 * If a batch runs out of memory, the summary says so and suggests fewer tracks at once, instead of reporting a decode error.
+* The component package now includes its licence (LICENSE.txt) and LEGAL.md, which lists the third-party licences and states that the component collects no data.
 
 Fixes:
 * The ellipsis in "Detect key manually…" and in the progress window's title was stored in the system's legacy code page instead of UTF-8, so it could show or be read aloud wrongly.

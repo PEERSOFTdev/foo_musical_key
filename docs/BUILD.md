@@ -178,7 +178,7 @@ After both architectures are built:
 pwsh .\scripts\package.ps1 -RequireBothArchitectures
 ```
 
-This creates a `.fb2k-component` package in `dist\`.
+This creates a `.fb2k-component` package in `dist\`. It holds the x86 DLL at its root, the x64 DLL in `x64\`, and the licence as `LICENSE.txt` together with `LEGAL.md`, because the GPL requires the licence text to travel with the binaries.
 
 If `-Version` is omitted, the script reads the version from `src\foo_musical_key.cpp`.
 

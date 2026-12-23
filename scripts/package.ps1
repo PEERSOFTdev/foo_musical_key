@@ -58,6 +58,12 @@ if ($hasX64) {
     Copy-Item $X64Dll (Join-Path $x64Dir "foo_musical_key.dll")
 }
 
+# The GPL requires the licence text to travel with the binaries; LEGAL.md
+# names the third-party licences compiled into them. LICENSE gets a .txt
+# extension so that Windows opens it with a double-click.
+Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageDir "LICENSE.txt")
+Copy-Item (Join-Path $repoRoot "LEGAL.md") (Join-Path $stageDir "LEGAL.md")
+
 $baseName = "foo_musical_key"
 if (-not [string]::IsNullOrWhiteSpace($Version)) {
     $baseName = "$baseName-$Version"
@@ -93,3 +99,4 @@ Remove-Item $stageDir -Recurse -Force
 Write-Host "Created package: $packagePath"
 if ($hasX86) { Write-Host "Included: x86" }
 if ($hasX64) { Write-Host "Included: x64" }
+Write-Host "Included: LICENSE.txt, LEGAL.md"

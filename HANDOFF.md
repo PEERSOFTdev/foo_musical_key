@@ -694,6 +694,28 @@ foobar2000 then closed cleanly (no `profile\running` left).
 Not verified in foobar2000: a drive whose input reports
 `flag_parallel_reads_slow`.
 
+### 3.17 WTL in the DLL: one variable (linker map, 2026-12-23)
+
+WTL is licensed MS-PL, which the FSF counts as incompatible with the GPL,
+so we checked what of it reaches the DLL. The x64 Release component was
+relinked with `_LINK_=/MAP` (a throwaway script, not kept) and the map's
+contributing objects listed:
+
+- `libPPUI`: no object linked at all.
+- `foobar2000_sdk_helpers`: only `input_helpers.obj`, `readers.obj` and
+  `StdAfx.obj`. Its `StdAfx.h` includes `foobar2000+atl.h`, which includes
+  the WTL headers.
+- WTL symbols: one, `?atlTraceUI@WTL@@` (from `StdAfx.obj`), a
+  `__declspec(selectany) ATL::CTraceCategory` declared in `atlapp.h`; it
+  stays because it has a constructor. Nothing else from WTL.
+- Our own code uses no ATL or WTL: its dialogs are `CreateDialogParamW`
+  with plain dialog procedures.
+
+The x86 build was not mapped; it uses the same project files. User
+decision: document this in `LEGAL.md` for now; removing the dependency
+(compile the two helper files ourselves, drop the helpers and `libPPUI`
+references) is bead fmk-e4y.
+
 ## 4. Not verified
 
 - Tracks on a drive whose input reports `flag_parallel_reads_slow` (3.16).
@@ -779,5 +801,9 @@ Not verified in foobar2000: a drive whose input reports
 4. Listing on foobar2000.org (6.3). (`LEGAL.md` done 2026-12-23: licences
    read from vcpkg's `share/*/copyright` and `vcpkg.spdx.json` (FFTW:
    GPL-2.0-or-later), the SDK's licence files and the WTL 10.01 header
-   `atlapp.h` (MS-PL); no network code in `src/`, checked by grep. The
-   `.fb2k-component` holds only the two DLLs, no licence text; open.)
+   `atlapp.h` (MS-PL, see 3.17); no network code in `src/`, checked by
+   grep. Up to v1.2.1 the `.fb2k-component` held only the two DLLs, without
+   the licence text the GPL asks for; `package.ps1` now adds `LICENSE.txt`
+   and `LEGAL.md` (archive listed, 2026-12-23). Not verified: installing
+   that package through foobar2000's own component installer, since the
+   test scripts copy the DLL directly.)

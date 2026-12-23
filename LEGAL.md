@@ -26,17 +26,26 @@ These libraries are compiled into `foo_musical_key.dll`. The released
   and
   [`foobar2000-sdk/libPPUI/libPPUI-license.txt`](foobar2000-sdk/libPPUI/libPPUI-license.txt).
   The SDK is kept in this repository under those licences.
-- **WTL** (Windows Template Library) 10.01 by Microsoft Corporation and the
-  WTL Team: <https://github.com/Win32-WTL/WTL>.
-  Licence: Microsoft Public License (MS-PL). Header-only. It is not in this
-  repository; the build installs it from NuGet (see
-  [docs/BUILD.md](docs/BUILD.md)).
 
 Used only to build and run the tests, and not part of the released
 component:
 
 - **doctest** 2.5.2 by Viktor Kirilov: <https://github.com/doctest/doctest>.
   Licence: MIT.
+
+Needed only to compile the foobar2000 SDK's helper library, and not used
+by the component:
+
+- **WTL** (Windows Template Library) 10.01 by Microsoft Corporation and the
+  WTL Team: <https://github.com/Win32-WTL/WTL>. Licence: Microsoft Public
+  License (MS-PL). Header-only; it is not in this repository, and the build
+  installs it from NuGet (see [docs/BUILD.md](docs/BUILD.md)). The SDK's
+  helper library includes the WTL headers in all its files. The linker map
+  of the component shows that the only part of WTL that reaches
+  `foo_musical_key.dll` is the declaration of one variable, `atlTraceUI`, a
+  label for ATL's debug-message filter; no WTL code, window or dialog is
+  used. The component's own dialogs are plain Win32. Removing even this
+  build dependency is planned.
 
 The major and minor key profiles used by the manual (by-ear) dialog are the
 probe-tone ratings published by Krumhansl and Kessler (1982), from the music
