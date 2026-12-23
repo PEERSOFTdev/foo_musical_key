@@ -285,7 +285,8 @@ report written during a run fails it and is quoted.
 
 ### 3.11 "Detect key" works inside foobar2000 2.26.3 and 1.6.20
 
-- `scripts/fb2k-detect-test.ps1` writes four 12-second WAV files with the
+- `scripts/fb2k-detect-test.ps1` writes four 12-second WAV files (and, since
+  2026-12-23, adds the same four as MP3 from `tests/fixtures/detect`) with the
   unit tests' cadence signal (C major, A minor, Eb major, F# minor; C# in
   the script, kept in step with `tests/synth.h` by hand) and starts each
   throwaway foobar2000 with `FMK_SELFTEST_DETECT_DIR`. The self-test loads
@@ -306,11 +307,35 @@ report written during a run fails it and is quoted.
   component's summary window then closes with foobar2000). If the command
   cannot be run at all, the report says so at once: with a wrong GUID the
   test failed after 2 s with "context menu command "Detect key" could not be
-  run". The script's own timeout (240 s) stays well above the watchdog.
+  run". The script's own timeout (360 s) stays well above the two watchdogs, one
+  for detection and one for automatic writing.
 - Learned: the detection thread writes its result only for tracks whose
   info foobar2000 has loaded (`get_info` succeeds). Tracks in a playlist
   always have it; the self-test loads it first with
   `metadb_io_v2::load_info_async`.
+- Automatic writing (2026-12-23): the script now runs each target a second
+  time on fresh files with `FMK_SELFTEST_DETECT_AUTO_WRITE=1`. After the
+  batch ends, the self-test reads each file with a new `input_info_reader`,
+  not from the database, which has the key whether or not the write worked.
+  All four WAV files carried C, Am, Eb, Gbm on 2.26.3 x64, 2.26.3 x86 and
+  1.6.20 x86, after parallel analysis of the four. The database-only runs
+  left size and modification time unchanged. Independent check of the files
+  left by the 1.6 run: each ends in an ID3 `TKEY` frame with its key.
+  Extended the same day to MP3, because each format has its own tag writer:
+  after the fix of 3.18, three full runs in a row passed with all 8 files
+  (4 WAV, 4 MP3) on all three targets, both database-only and written to
+  the files. Not covered: formats other than WAV and MP3. The component's call
+  (`update_info_async`) is the same, but each format's own tag writer does
+  the writing, and those were not exercised. The files are read under a
+  `file_lock_manager` read lock on a worker thread, so the check cannot
+  collide with the write it is checking. Limit of the database-only run's
+  "files unchanged" check: foobar2000 quits as soon as the keys are in, so
+  it assumes that a write started by mistake would be finished on exit.
+- A crash seen on the way was a build artefact, probably: after the linker
+  map relink of 3.17, an incremental build left a test program that died
+  with an access violation (in "run_pool rethrows a task's exception...",
+  every run). A full `-Rebuild` passed 53 of 53 on x64 and x86, and so did
+  the next incremental run. CI had passed the same test sources.
 
 ### 3.12 Manual check by the user; NVDA focus problem in the manual dialog
 
@@ -494,7 +519,8 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
   filter's buffer, the FFT adapter, the chromagram); the shared objects from
   its factories (low-pass filter, chroma transform, temporal window) are
   const after construction and built under a mutex. One analyser per thread
-  is therefore safe, apart from FFTW below.
+  is therefore safe, apart from FFTW below and, found later, the two tone
+  profile vectors in `constants.cpp`, which this reading missed (3.18).
 - FFTW race: libkeyfinder creates its FFTW plans under its own
   `fftwPlanMutex` (`fftadapter.cpp`) but calls `fftw_destroy_plan` without
   it (lines 51 and 123), and FFTW guarantees only `fftw_execute` to be
@@ -511,7 +537,7 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
 
 Implemented 2026-12-22 (unreleased): `detect_keys()` in
 `src/key_detector.cpp` over `core::run_pool` (`src/core/work_pool.h`), with
-`core::make_fftw_thread_safe()` (`src/core/fftw_threads.h`, vcpkg
+`core::make_keyfinder_thread_safe()` (then `make_fftw_thread_safe()`, renamed in 3.18; `src/core/keyfinder_threads.h`, vcpkg
 `fftw3[threads]`) called by an `initquit` at start-up, before any analyser
 exists. Workers run at below-normal priority and write only their own
 result slot; any exception from a track, of whatever type, fails that track
@@ -716,13 +742,35 @@ decision: document this in `LEGAL.md` for now; removing the dependency
 (compile the two helper files ourselves, drop the helpers and `libPPUI`
 references) is bead fmk-e4y.
 
+### 3.18 Crash in parallel analysis: tone profiles race (2026-12-23)
+
+`fb2k-detect-test.ps1`, extended to 8 files (4 WAV, 4 MP3), crashed
+foobar2000 2.26.3 x64 in its first run: access violation in `memmove`. The
+addresses on the stack in the crash report point to a worker thread in
+`decode_and_analyse`, `KeyFinder::keyOfChromagram` and `toneProfileMinor`
+(a stack scan, no call path). libkeyfinder 2.2.8 `constants.cpp`:
+`toneProfileMajor()` and `toneProfileMinor()` fill a `static std::vector`
+on first use with `push_back` and no lock, so workers that finish their
+first track at the same time corrupt it. Only parallel analysis (unreleased)
+is affected; v1.2.1 analyses one track at a time. Earlier parallel runs
+passed by timing, and the unit test of eight analysers runs them one after
+another first, which initialises the profiles.
+
+Reproduced outside foobar2000 with a throwaway program (not kept), 24
+threads asking for both profiles at once in a fresh process: 10 of 10 runs
+failed or crashed (an earlier run hung); with one call to each before the
+threads start, 200 of 200 passed. Fixed by making both calls in
+`core::make_keyfinder_thread_safe()`, at component start-up (bead fmk-8qs).
+Then `fb2k-detect-test.ps1` with 8 files passed three times in a row on
+2.26.3 x64, x86 and 1.6.20 x86. No automated test guards the two calls: it
+would need a process that has analysed nothing yet.
+
 ## 4. Not verified
 
 - Tracks on a drive whose input reports `flag_parallel_reads_slow` (3.16).
 
-- Automatic tag writing to files (option "write tags automatically") after
-  the `src/core` refactor; everything else of the foobar2000 glue is checked
-  (3.9-3.12).
+- Automatic tag writing to formats other than WAV and MP3 (those two are
+  checked, 3.11).
 - Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
   self-test to seed settings); the stand-in build in 3.10 stores them the
   same way.

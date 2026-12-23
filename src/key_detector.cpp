@@ -3,7 +3,7 @@
 #include <helpers/input_helpers.h>
 #include "core/chunked_analyser.h"
 #include "core/key_comparison.h"
-#include "core/fftw_threads.h"
+#include "core/keyfinder_threads.h"
 #include "core/work_pool.h"
 #include <atomic>
 #include <chrono>
@@ -11,16 +11,16 @@
 #include <new>
 
 namespace {
-// FFTW's planner is made thread-safe at start-up, before any analyser can
-// exist: switching it on while another thread is inside the planner (a
-// one-track batch next to a parallel one) would be the very race it
-// prevents (HANDOFF.md 3.16).
-class fftw_thread_safety : public initquit {
+// libkeyfinder is made thread-safe at start-up, before any analyser can
+// exist: doing it while another thread is already analysing (a one-track
+// batch next to a parallel one) would be the very race it prevents, both
+// for FFTW's planner (HANDOFF.md 3.16) and the tone profiles (3.18).
+class keyfinder_thread_safety : public initquit {
 public:
-    void on_init() override { foo_musical_key::core::make_fftw_thread_safe(); }
+    void on_init() override { foo_musical_key::core::make_keyfinder_thread_safe(); }
     void on_quit() override {}
 };
-FB2K_SERVICE_FACTORY(fftw_thread_safety);
+FB2K_SERVICE_FACTORY(keyfinder_thread_safety);
 } // namespace
 
 // Decodes `location` block by block and hands every block to `analyser`.

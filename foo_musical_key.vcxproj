@@ -257,7 +257,7 @@
     <ClInclude Include="src\core\key_profile.h" />
     <ClInclude Include="src\core\chunked_analyser.h" />
     <ClInclude Include="src\core\key_comparison.h" />
-    <ClInclude Include="src\core\fftw_threads.h" />
+    <ClInclude Include="src\core\keyfinder_threads.h" />
     <ClInclude Include="src\core\work_pool.h" />
     <ClInclude Include="src\core\pcm_collector.h" />
     <ClInclude Include="src\manual_key_dialog.h" />

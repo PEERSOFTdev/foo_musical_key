@@ -74,8 +74,10 @@ started and every worker is joined before the abort propagates. With one
 track or one worker everything runs on the `threaded_process` thread, with
 the per-track secondary progress bar. At component start-up (an `initquit`
 in `src/key_detector.cpp`), before any analyser exists,
-`core::make_fftw_thread_safe()` calls `fftw_make_planner_thread_safe()`,
-because libkeyfinder destroys FFTW plans without a lock (`HANDOFF.md` 3.16).
+`core::make_keyfinder_thread_safe()` calls `fftw_make_planner_thread_safe()`,
+because libkeyfinder destroys FFTW plans without a lock (`HANDOFF.md` 3.16),
+and fills libkeyfinder's two tone profiles, which it would otherwise build on
+first use without a lock (3.18).
 
 Afterwards, on the `threaded_process` thread and in the batch's order, each
 key is converted into the configured notation string and pushed as a forced
@@ -172,7 +174,7 @@ Custom notation stores 25 tab-delimited codes in `cfg_custom_codes` (key_t 0..23
 | `src/core/chunked_analyser.h` | decoded PCM → 441,000-frame chunks (10 s at 44.1 kHz) → libkeyfinder → key (used by the detector) |
 | `src/core/pcm_collector.h` | decoded PCM → `KeyFinder::AudioData` → whole-track key (comparisons) |
 | `src/core/work_pool.h` | worker pool for analysing several tracks at once |
-| `src/core/fftw_threads.h` | makes FFTW's planner thread-safe before parallel analysis |
+| `src/core/keyfinder_threads.h` | makes libkeyfinder (FFTW planner, tone profiles) thread-safe before parallel analysis |
 | `tests/*` | doctest unit tests for `src/core/`, run by `scripts/run-tests.ps1` |
 | `src/guids.h` | stable GUID definitions |
 | `src/self_test.cpp` | test hooks for the throwaway-foobar2000 scripts (`FMK_SELFTEST_*`), inert for users |

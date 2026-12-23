@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 #include "core/chunked_analyser.h"
-#include "core/fftw_threads.h"
+#include "core/keyfinder_threads.h"
 #include "core/work_pool.h"
 #include "synth.h"
 
@@ -89,8 +89,9 @@ TEST_CASE("run_pool rethrows a task's exception after every worker has stopped")
 TEST_CASE("libkeyfinder analysers on eight threads at once give the sequential keys") {
     // Two rounds of eight cadences, so analysers are created and destroyed
     // (FFTW plans made and freed) while others run: the case that needs
-    // fftw_make_planner_thread_safe(), HANDOFF.md 3.16.
-    foo_musical_key::core::make_fftw_thread_safe();
+    // fftw_make_planner_thread_safe(), HANDOFF.md 3.16. It does not show the
+    // tone profile race (3.18): the sequential pass fills the profiles first.
+    foo_musical_key::core::make_keyfinder_thread_safe();
     struct Case { int tonic; bool minor; };
     const Case cases[] = { {0, false}, {7, false}, {3, false}, {11, false},
                            {9, true},  {6, true},  {0, true},  {5, true} };
