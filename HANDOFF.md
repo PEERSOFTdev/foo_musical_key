@@ -9,8 +9,8 @@ Last updated: 2026-12-23.
 
 ## 1. Current state
 
-- Component version 1.2.1 (`src/foo_musical_key.cpp`), released as `v1.2.1`
-  on 2026-12-14 with `scripts/release.sh` (3.13).
+- Component version 1.3.0 (`src/foo_musical_key.cpp`), released as `v1.3.0`
+  on 2026-12-23 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
 - 54 doctest unit test cases (750 assertions) over `src/core/`, including
@@ -22,12 +22,11 @@ Last updated: 2026-12-23.
   (x86), checked in throwaway installs (3.9, 3.10). v1.2.0 crashed 1.6;
   fixed, with v1.2.0 settings imported on 2.x (3.10). "Detect key" works
   inside foobar2000 on all three (3.11). Both fixes are in v1.2.1.
-- CI is green: run 51315564584 (commit `aa046dc`) built, tested (53 of 53)
-  and packaged both architectures, with no annotations. That commit moved
-  `upload-artifact` to v7 and `action-gh-release` to v3, because v4 and v2
-  ran on deprecated Node.js 20 (the previous run warned about it). The
-  release workflow's v3 step runs only on a tag, so the next release is its
-  first real check.
+- CI is green. v1.3.0: release workflow 51450743175 built and published it
+  with no annotations, the first real run of `action-gh-release` v3; the
+  published `.fb2k-component` holds both DLLs, `LICENSE.txt` and `LEGAL.md`
+  (downloaded and listed). The full x64 rebuild shows 47 third-party linker
+  warnings LNK4099 (missing `.pdb`), none in our sources.
 
 ## 2. How to build and verify
 
@@ -100,7 +99,7 @@ copies it again (3.14): about 424 MB for a 5-minute 44.1 kHz stereo track.
 Users reported 2–3 GB during scans (Hydrogenaudio thread, reply #17). This is
 also why 3.4 was bandwidth bound.
 
-Since 2026-12-22 (unreleased) the detector uses `core::ChunkedKeyAnalyser`
+Since 2026-12-22 (released in v1.3.0) the detector uses `core::ChunkedKeyAnalyser`
 (`src/core/chunked_analyser.h`), which hands libkeyfinder chunks as they
 fill: 441,000 frames each (`core::kChunkFrames`), 10 s at 44.1 kHz, shorter
 in time for hi-res (first 10 s at any rate; changed so memory does not grow
@@ -543,7 +542,7 @@ Evidence, 2026-12-22 (x64, foobar2000 2.26.3):
 - Memory: about 3.5 MB of samples per chunk per worker (3.5), so 8 workers
   stay far below what one whole track needed before.
 
-Implemented 2026-12-22 (unreleased): `detect_keys()` in
+Implemented 2026-12-22 (released in v1.3.0): `detect_keys()` in
 `src/key_detector.cpp` over `core::run_pool` (`src/core/work_pool.h`), with
 `core::make_keyfinder_thread_safe()` (then `make_fftw_thread_safe()`, renamed in 3.18; `src/core/keyfinder_threads.h`, vcpkg
 `fftw3[threads]`) called by an `initquit` at start-up, before any analyser
@@ -759,7 +758,7 @@ addresses on the stack in the crash report point to a worker thread in
 (a stack scan, no call path). libkeyfinder 2.2.8 `constants.cpp`:
 `toneProfileMajor()` and `toneProfileMinor()` fill a `static std::vector`
 on first use with `push_back` and no lock, so workers that finish their
-first track at the same time corrupt it. Only parallel analysis (unreleased)
+first track at the same time corrupt it. Only parallel analysis (then unreleased)
 is affected; v1.2.1 analyses one track at a time. Earlier parallel runs
 passed by timing, and the unit test of eight analysers runs them one after
 another first, which initialises the profiles.
@@ -870,14 +869,13 @@ the user's manual check (7). Not verified: embedded sheets.
 3. Streaming chromagram to cut memory: the detector streams, and peak memory
    in foobar2000 fell from 2.2 GB to 65 MB on a 10-minute track (3.5).
    Keys match the whole-track path on the user's sample (6.2), and
-   `fb2k-memory-test.ps1` guards the memory figure. Not released yet: the
-   user collects more improvements for the next version first.
+   `fb2k-memory-test.ps1` guards the memory figure. Released in v1.3.0.
    Parallel analysis (bead fmk-6sc) is implemented and measured (3.16):
    7 times as fast on 24 cores, same keys; aborting works (user check).
    The preference "Tracks analysed at once" is back ("All processor
    threads", the default, or 1 up to the logical processors; the user's
    decisions of 2026-12-22), checked by the user with NVDA; bead fmk-6sc
-   is closed. Not released yet, like the streaming work above.
+   is closed. Released in v1.3.0.
    Release checks, 2026-12-23, x64 and x86 builds with all fixes: load,
    settings, detection and memory checks passed on 2.26.3 (x64, x86) and
    1.6.20; on the 136-track sample, three runs with 24 workers and runs with
@@ -890,8 +888,8 @@ the user's manual check (7). Not verified: embedded sheets.
    steps passed (install through foobar2000's installer with settings kept,
    the CUE tracks with and without automatic writing and "Write key tag to
    file" with its message, an MP3, a real album). One real track was reported
-   as not decodable; foobar2000 itself could not process it either. Next:
-   `scripts/release.sh 1.3.0`.
+   as not decodable; foobar2000 itself could not process it either. Released as v1.3.0
+   the same day.
 4. Listing on foobar2000.org (6.3). (`LEGAL.md` done 2026-12-23: licences
    read from vcpkg's `share/*/copyright` and `vcpkg.spdx.json` (FFTW:
    GPL-2.0-or-later), the SDK's licence files and the WTL 10.01 header

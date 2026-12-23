@@ -27,10 +27,10 @@ Feedback and requests: the
 - Parallel analysis was tried in v1.2.0 and removed again: with whole tracks
   in memory it was limited by memory speed and did not pay off
   (`HANDOFF.md` 3.4).
-- Much lower memory use (unreleased): tracks are analysed in 10-second
+- Much lower memory use (v1.3.0): tracks are analysed in 10-second
   chunks as they are decoded, about 65 MB instead of over 2 GB for a
   10-minute track (`HANDOFF.md` 3.5).
-- Parallel analysis is back (unreleased): one track per processor core,
+- Parallel analysis is back (v1.3.0): one track per processor core,
   about 7 times as fast on 24 cores, with the same keys (`HANDOFF.md` 3.16).
 
 ## Next
