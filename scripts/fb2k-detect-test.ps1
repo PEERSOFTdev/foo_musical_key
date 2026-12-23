@@ -13,8 +13,9 @@
        signal as the unit tests' tests/synth.h, into
        <fb2k-test>\musical-key\detect-audio, and adds the same four cadences as
        MP3, FLAC and M4A from tests\fixtures\detect, and album.wav with
-       album.cue, one track per cadence (20 tracks in all; the writing run
-       leaves out the 4 CUE tracks, HANDOFF.md 3.19).
+       album.cue, one track per cadence (20 tracks in all; the component never
+       writes the 4 CUE tracks, which must keep their keys in the database,
+       HANDOFF.md 3.19).
     2. For each target: resets the test install's profile (default settings:
        tag "Initial Key", Standard (flats) notation, no automatic file
        writing), installs the built component and starts foobar2000 minimised
@@ -125,14 +126,7 @@ function New-TestAlbum([string]$dir) {
     Set-Content (Join-Path $dir 'album.cue') $sheet -Encoding ascii
 }
 
-# The CUE album is left out of the automatic-writing run: there its tracks got
-# no tag in the files and lost the key in the database too, for a reason not
-# yet confirmed (HANDOFF.md 3.19).
-function Get-CheckedFiles([bool]$album) {
-    return @($Files | Where-Object { $album -or $_.File -notlike 'album.cue:*' })
-}
-
-function New-TestAudio([string]$folder = 'detect-audio', [bool]$album = $true) {
+function New-TestAudio([string]$folder = 'detect-audio') {
     $dir = Join-Path $Root "musical-key\$folder"
     # Fresh every run, so no stale file can carry a tag from earlier runs.
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
@@ -141,8 +135,8 @@ function New-TestAudio([string]$folder = 'detect-audio', [bool]$album = $true) {
         [FmkCadence]::WriteWav((Join-Path $dir "$($c.Name).wav"), $c.Tonic, $c.Minor, $CadenceRepeats)
         foreach ($ext in 'mp3', 'flac', 'm4a') { Copy-Item (Join-Path $Fixtures "$($c.Name).$ext") $dir }
     }
-    if ($album) { New-TestAlbum $dir }
-    & $log "prepared $(@(Get-CheckedFiles $album).Count) test tracks in $dir"
+    New-TestAlbum $dir
+    & $log "prepared $($Files.Count) test tracks in $dir"
     return $dir
 }
 
@@ -170,6 +164,7 @@ function Get-WrongKeys([hashtable]$results, [object[]]$checked) {
 }
 
 function Test-Detection([string]$name, [string]$audio, [bool]$autoWrite) {
+    $before = Get-FileStamps $audio
     $dll = Get-BuiltComponent $repoRoot $name
     Assert-NoFoobarRunning $name
     Initialize-Fb2kInstall $Root $name $log | Out-Null
@@ -182,24 +177,33 @@ function Test-Detection([string]$name, [string]$audio, [bool]$autoWrite) {
     $report = Invoke-Fb2kSelfTest -Root $Root -Name $name -Environment $environment -TimeoutSeconds $TimeoutSeconds -Log $log
     if ($report['detect_error']) { throw "$name`: $($report['detect_error'])" }
 
-    $checked = Get-CheckedFiles (-not $autoWrite)
-    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect') $checked)
+    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect') $Files)
     if ($report['detect_complete'] -ne '1' -or $wrong.Count -gt 0) {
         throw "$name ($mode): detect_complete=$($report['detect_complete']); " + ($wrong -join '; ')
     }
     $keys = @($Cases | ForEach-Object { $_.Expected }) -join ', '
     if (-not $autoWrite) {
         if ($report['auto_write'] -ne '0') { throw "$name`: auto_write=$($report['auto_write']), expected the default 0" }
-        & $log "$name`: all $($checked.Count) tracks got the expected key in the database ($keys)."
+        & $log "$name`: all $($Files.Count) tracks got the expected key in the database ($keys)."
         return
     }
     if ($report['auto_write'] -ne '1') { throw "$name`: auto_write=$($report['auto_write']), expected 1" }
-    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect_file') $checked)
+    $written = @($Files | Where-Object { $_.File -notlike 'album.cue:*' })
+    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect_file') $written)
     if ($report['detect_file_complete'] -ne '1' -or $wrong.Count -gt 0) {
         $errors = @(Get-Content (Join-Path (Get-Fb2kInstall $Root $name) 'fmk-selftest.txt') -Encoding UTF8 | Where-Object { $_ -like 'detect_file_error=*' })
         throw "$name ($mode): detect_file_complete=$($report['detect_file_complete']); in the files: " + (@($wrong) + $errors -join '; ')
     }
-    & $log "$name`: all $($checked.Count) files carry the expected key in the file itself ($keys)."
+    & $log "$name`: all $($written.Count) files carry the expected key in the file itself ($keys)."
+    # No track may lose its key in the database by the writing, and the CUE
+    # sheet, whose tracks are never written, must be as generated.
+    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect_after') $Files)
+    if ($wrong.Count -gt 0) { throw "$name ($mode): in the database after writing: " + ($wrong -join '; ') }
+    $now = Get-FileStamps $audio
+    foreach ($file in 'album.cue', 'album.wav') {
+        if ($now[$file] -ne $before[$file]) { throw "$name`: $file was written to ($($before[$file]) -> $($now[$file]))" }
+    }
+    & $log "$name`: all $($Files.Count) tracks still have their key in the database."
 }
 
 # Size and modification time of each test file, to show that a
@@ -232,9 +236,8 @@ foreach ($name in $Target) {
         Assert-Untouched $name $audio $stamps
         # Fresh files per target: tags written by one foobar2000 must not
         # carry over to the next.
-        Test-Detection $name (New-TestAudio 'detect-audio-write' $false) $true
-        & $log "$name`: not checked: automatic writing for CUE sheet tracks (known problem, HANDOFF.md 3.19)."
+        Test-Detection $name (New-TestAudio 'detect-audio-write') $true
     }
     catch { Finish $false "FAILED: $($_.Exception.Message)" }
 }
-Finish $true "PASSED: Detect key works inside foobar2000, with and without automatic writing to files; writing for CUE sheet tracks not checked ($($Target -join ', '))."
+Finish $true "PASSED: Detect key works inside foobar2000, with and without automatic writing to files ($($Target -join ', '))."

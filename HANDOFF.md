@@ -13,7 +13,7 @@ Last updated: 2026-12-23.
   on 2026-12-14 with `scripts/release.sh` (3.13).
 - Builds for x64 and x86 with Visual Studio 2022 Build Tools (v143), no
   warnings in our own sources.
-- 53 doctest unit test cases (744 assertions) over `src/core/`, including
+- 54 doctest unit test cases (750 assertions) over `src/core/`, including
   whole-track libkeyfinder detection of generated audio and its comparison
   with chunked analysis (3.14), run by
   `scripts/run-tests.ps1` locally and in both GitHub workflows.
@@ -330,8 +330,8 @@ report written during a run fails it and is quoted.
   four formats (16 files) passed on all three targets, and all 20 tracks got
   the right key in the database. Tag names in the files: `TKEY` in WAV and
   MP3, `Initial Key` in FLAC and M4A (read with `ffprobe`; whether DJ
-  software reads that name is not checked). Automatic writing for CUE tracks
-  fails (3.19). Not covered: other formats, embedded cue sheets and chapters.
+  software reads that name is not checked). CUE tracks are never written
+  (3.19). Not covered: other formats, embedded cue sheets and chapters.
   The component's call
   (`update_info_async`) is the same, but each format's own tag writer does
   the writing, and those were not exercised. The files are read under a
@@ -773,25 +773,34 @@ Then `fb2k-detect-test.ps1` with 8 files passed three times in a row on
 2.26.3 x64, x86 and 1.6.20 x86. No automated test guards the two calls: it
 would need a process that has analysed nothing yet.
 
-### 3.19 Automatic writing and external CUE sheets (2026-12-23)
+### 3.19 Automatic writing and external CUE sheets (2026-12-23, fixed)
 
-`fb2k-detect-test.ps1` with `album.cue` (four tracks over `album.wav`), the
-tracks addressed as the `.cue` path with subsongs 1-4: the database-only run
-gave all four the right key. With automatic writing on (2.26.3 x64, twice),
-`album.cue` and `album.wav` stayed unchanged and the four tracks had no key
-in the database once the batch was over, while the other 16 files were
-written. foobar2000's console showed nothing to the self-test. Probably
-foobar2000 does not write tags of an external sheet and reloads the track's
-info from the sheet; that is inferred, not confirmed. Not tried: a sheet
-added to a playlist by hand, x86 and 1.6, v1.2.1, and "Write key tag to
-file". The script leaves CUE tracks out of the writing run and says so.
+Writing a tag to a track of an external `.cue` sheet leaves the sheet and the
+image unchanged **and drops the key from foobar2000's database**. Seen with
+`fb2k-detect-test.ps1` on 2.26.3 x64: the sheet was added with
+`playlist_incoming_item_filter::process_locations`, as dropped files are; its
+tracks have the `.cue` as their path. The keys were in the database after
+detection and gone after the automatic write. (A first version built the
+track locations by hand and saw them gone already when the batch ended; that
+is why the self-test now adds the sheet through foobar2000.) Probably
+foobar2000 cannot write such tags and reloads the track from the sheet; that
+is inferred. v1.2.x has the same writing code; not tested with that build.
+
+Fix (bead fmk-x0r): `core::is_external_cue_path` keeps these tracks out of
+both writers, automatic writing and "Write key tag to file", and a message
+says so. Embedded sheets keep the audio file's path and are still written.
+With the fix all 20 tracks kept their keys on 2.26.3 (x64, x86) and 1.6.20;
+with the check removed from the automatic writer the test failed on the four
+CUE tracks. Not verified: the menu command and both messages (the test only
+runs "Detect key" and reads no popups), and embedded sheets.
 
 ## 4. Not verified
 
 - Tracks on a drive whose input reports `flag_parallel_reads_slow` (3.16).
 
 - Automatic tag writing to formats other than WAV, MP3, FLAC and M4A (those
-  are checked, 3.11), and to embedded cue sheets; external ones fail (3.19).
+  are checked, 3.11), and to embedded cue sheets; external ones are left out
+  on purpose (3.19).
 - Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
   self-test to seed settings); the stand-in build in 3.10 stores them the
   same way.

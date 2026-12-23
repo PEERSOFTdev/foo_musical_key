@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "key_detection_thread.h"
 #include "key_detector.h"
+#include "core/cue_path.h"
 #include "file_info_filter_key.h"
 #include "preferences.h"
 #include "core/key_notations.h"
@@ -105,6 +106,9 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
         const metadb_handle_ptr& track = to_analyse[n];
         file_info_impl info;
         if (track->get_info(info)) {
+            // Counted only here: the message says the database has the key.
+            if (m_auto_write_snapshot && foo_musical_key::core::is_external_cue_path(track->get_path()))
+                ++m_cue_unwritten;
             info.meta_set(tag_name, key_str.c_str());
             m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
         }
@@ -124,7 +128,7 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
 
     // Summary popup
     if (!was_aborted && (m_silence_count > 0 || m_error_count > 0 || m_memory_count > 0 ||
-                         m_skipped_count > 0 || m_one_at_a_time_slow)) {
+                         m_skipped_count > 0 || m_one_at_a_time_slow || m_cue_unwritten > 0)) {
         pfc::string8 msg;
         const size_t failed = m_silence_count + m_error_count + m_memory_count;
         if (failed > 0) {
@@ -151,6 +155,12 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
                 << (m_skipped_count == 1
                     ? " track skipped: key tag already present"
                     : " tracks skipped: key tag already present");
+        }
+        if (m_cue_unwritten > 0) {
+            if (!msg.is_empty()) msg += "\n";
+            msg << pfc::format_uint(m_cue_unwritten)
+                << (m_cue_unwritten == 1 ? " track" : " tracks")
+                << " from a .cue sheet: the key is in foobar2000's database only, not written to a file.";
         }
         if (m_one_at_a_time_slow) {
             if (!msg.is_empty()) msg += "\n";
@@ -179,7 +189,7 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
     pfc::string_list_impl key_strings;
     for (t_size i = 0; i < count; ++i) {
         const char* ks = m_key_strings[i];
-        if (ks && *ks) {
+        if (ks && *ks && !foo_musical_key::core::is_external_cue_path(m_tracks[i]->get_path())) {
             with_key.add_item(m_tracks[i]);
             key_strings.add_item(ks);
         }

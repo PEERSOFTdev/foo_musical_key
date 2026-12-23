@@ -116,6 +116,7 @@
     <ClCompile Include="test_pcm_collector.cpp" />
     <ClCompile Include="test_streaming.cpp" />
     <ClCompile Include="test_work_pool.cpp" />
+    <ClCompile Include="test_cue_path.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="synth.h" />

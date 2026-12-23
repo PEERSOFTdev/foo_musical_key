@@ -5,6 +5,7 @@
 #include "manual_key_dialog.h"
 #include "file_info_filter_key.h"
 #include "preferences.h"
+#include "core/cue_path.h"
 #include <algorithm>
 
 // ---------------------------------------------------------------------------
@@ -126,15 +127,30 @@ public:
         // Collect tracks that already have a key value in the metadata DB.
         metadb_handle_list with_key;
         pfc::string_list_impl key_strings;
+        t_size cue_tracks = 0;   // with a key, but from a .cue sheet: never written
         for (t_size i = 0; i < tracks.get_count(); ++i) {
             file_info_impl info;
             if (tracks[i]->get_info(info)) {
                 const char* val = info.meta_get(tag_name, 0);
                 if (val && *val) {
+                    if (foo_musical_key::core::is_external_cue_path(tracks[i]->get_path())) {
+                        ++cue_tracks;
+                        continue;
+                    }
                     with_key.add_item(tracks[i]);
                     key_strings.add_item(val);
                 }
             }
+        }
+
+        if (cue_tracks > 0) {
+            pfc::string8 msg;
+            msg << pfc::format_uint(cue_tracks)
+                << (cue_tracks == 1 ? " track" : " tracks")
+                << " from a .cue sheet not written: foobar2000 cannot store the key in the sheet. "
+                   "The key stays in the database.";
+            popup_message::g_show(msg.get_ptr(), "Musical Key Analyser", popup_message::icon_information);
+            if (with_key.get_count() == 0) return;
         }
 
         if (with_key.get_count() == 0) {

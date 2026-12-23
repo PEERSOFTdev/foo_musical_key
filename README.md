@@ -55,7 +55,7 @@ Open **Preferences > Tools > Musical Key Analyser** to configure:
 - **Tag name** — default: `Initial Key`
 - **Notation** — Standard (flats) / Standard (sharps) / Camelot / Open Key / Custom
 - **Skip tracks that already have a key tag** — do not re-analyse tracks whose tag field is already populated
-- **Automatically write key tag to file after detection** — after committing to the DB, also write the tag into the audio file immediately
+- **Automatically write key tag to file after detection** — after committing to the DB, also write the tag into the audio file immediately. Tracks from a separate `.cue` sheet are not written, here or by *Write key tag to file*, because foobar2000 cannot store the key in the sheet; their key stays in the database
 - **Tracks analysed at once** — *All processor threads* (the default, and the fastest) or any number from 1 up to the computer's processor threads; fewer leaves more of the computer free during large batches
 - **Custom key codes** — when Custom notation is selected, a 24-field grid lets you define your own string for each of the 24 keys; a *Load preset* button populates the grid from any built-in notation
 

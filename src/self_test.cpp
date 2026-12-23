@@ -4,11 +4,11 @@
 #include "key_detection_thread.h"
 #include "key_detector.h"
 #include "manual_key_dialog.h"
+#include "core/cue_path.h"
 #include "core/custom_codes.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -41,7 +41,10 @@
 //   database, which has the key whether or not the file write worked) until
 //   it matches the database or the watchdog expires: one
 //   "detect_file=<file name>|<tag value in the file as hex>" line per file
-//   plus "detect_file_complete=1|0".
+//   plus "detect_file_complete=1|0". Tracks of a .cue sheet are never written,
+//   so they are not waited for; after a few seconds more, "detect_after=<name>|
+//   <tag value as hex>" gives what the database holds then. "detect_path=
+//   <name>|<path as hex>" gives the path of each sheet track.
 // - FMK_SELFTEST_COMPARE_DIR=<folder>, together with the report: decode every
 //   file below <folder> that foobar2000 can play (first subsong only) and
 //   analyse it both whole-track and in chunks, reading the files only (no
@@ -200,15 +203,29 @@ void start_file_check() {
             for (t_size i = 0; i < tracks.get_count(); ++i) {
                 std::string value, error;
                 const bool read = read_tag_from_file(tracks[i], tag, value, error);
-                if (!read || value != expected[i]) all = false;
+                // Sheet tracks are never written; detect_after covers them.
+                if (!foo_musical_key::core::is_external_cue_path(tracks[i]->get_path())
+                    && (!read || value != expected[i])) all = false;
                 lines += "detect_file=" + names[i] + "|" + hex(value) + "\n";
                 if (!read) lines += "detect_file_error=" + names[i] + ": " + error + "\n";
             }
             if (all || GetTickCount64() >= deadline) break;
             Sleep(250);
         }
+        // The sheet tracks are not waited for above, so give a write that
+        // should not have been started time to take their keys away.
+        Sleep(3000);
         fb2k::inMainThread([tail = std::string("detect_file_complete=") + (all ? "1" : "0") + "\n" + lines] {
-            finish_detect_check(tail);
+            // The database again, after the writing: a failed write must not
+            // have cost a track its key there.
+            std::string after;
+            const pfc::string8 tag_name = effective_tag_name();
+            for (t_size i = 0; i < g_detect->tracks.get_count(); ++i) {
+                file_info_impl info;
+                const char* value = g_detect->tracks[i]->get_info(info) ? info.meta_get(tag_name, 0) : nullptr;
+                after += "detect_after=" + g_detect->names[i] + "|" + (value ? hex(value) : std::string()) + "\n";
+            }
+            finish_detect_check(tail + after);
         });
     });
 }
@@ -264,17 +281,6 @@ std::vector<std::wstring> list_files(const std::wstring& folder, const wchar_t* 
     return names;
 }
 
-// The number of TRACK lines of a CUE sheet.
-unsigned count_cue_tracks(const std::wstring& path) {
-    std::ifstream sheet(path.c_str());
-    unsigned tracks = 0;
-    for (std::string line; std::getline(sheet, line);) {
-        const size_t start = line.find_first_not_of(" \t");
-        if (start != std::string::npos && line.compare(start, 6, "TRACK ") == 0) ++tracks;
-    }
-    return tracks;
-}
-
 // Starts the detection check; the report is finished later by poll_detection.
 void start_detect_check(const std::wstring& report_path, std::string report,
                         const std::wstring& folder, t_int32 auto_write_before) {
@@ -301,14 +307,25 @@ void start_detect_check(const std::wstring& report_path, std::string report,
         pfc::string8 canonical;
         filesystem::g_get_canonical_path(pfc::stringcvt::string_utf8_from_wide((folder + L"\\" + name).c_str()), canonical);
         const std::string utf8_name = pfc::stringcvt::string_utf8_from_wide(name.c_str()).get_ptr();
-        // A sheet's tracks are its subsongs 1, 2, ...; other files have one, 0.
-        const unsigned tracks = is_sheet ? count_cue_tracks(folder + L"\\" + name) : 1;
-        for (unsigned t = 0; t < tracks; ++t) {
-            const unsigned subsong = is_sheet ? t + 1 : 0;
+        if (!is_sheet) {
             metadb_handle_ptr handle;
-            metadb::get()->handle_create(handle, make_playable_location(canonical, subsong));
+            metadb::get()->handle_create(handle, make_playable_location(canonical, 0));
             check->tracks.add_item(handle);
-            check->names.push_back(is_sheet ? utf8_name + ":" + std::to_string(subsong) : utf8_name);
+            check->names.push_back(utf8_name);
+            continue;
+        }
+        // A sheet is added as foobar2000 adds dropped files, so that its tracks
+        // are what a user's playlist would hold. The path of each is reported.
+        metadb_handle_list sheet_tracks;
+        const char* url = canonical.get_ptr();
+        playlist_incoming_item_filter::get()->process_locations(
+            pfc::list_single_ref_t<const char*>(url), sheet_tracks, false, nullptr, nullptr,
+            core_api::get_main_window());
+        for (t_size t = 0; t < sheet_tracks.get_count(); ++t) {
+            const std::string track_name = utf8_name + ":" + std::to_string(sheet_tracks[t]->get_subsong_index());
+            check->report += "detect_path=" + track_name + "|" + hex(sheet_tracks[t]->get_path()) + "\n";
+            check->tracks.add_item(sheet_tracks[t]);
+            check->names.push_back(track_name);
         }
     }
     // run_self_test has turned on auto-write already for this case.
