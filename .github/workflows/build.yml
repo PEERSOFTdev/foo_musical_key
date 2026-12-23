@@ -69,19 +69,19 @@ jobs:
           .\scripts\package.ps1 -RequireBothArchitectures
 
       - name: Upload x64 artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foo_musical_key-x64
           path: x64\Release\foo_musical_key.dll
 
       - name: Upload Win32 artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foo_musical_key-x86
           path: Win32\Release\foo_musical_key.dll
 
       - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: foo_musical_key-package
           path: dist\*.fb2k-component

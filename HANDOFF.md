@@ -5,7 +5,7 @@ Open work is tracked as beads (`bd ready`, `bd list`); each bead points to a
 section here for its evidence. Open questions in section 6 keep their numbers
 forever: answer one by marking it closed with the answer, never renumber.
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
 ## 1. Current state
 
@@ -150,7 +150,8 @@ With a single note, K-S correlation gives 0.6553 for the major profile and
 0.6551 for the minor one (computed in Python from the profile tables in
 `src/core/key_profile.h`). The dialog's first suggestion is therefore
 effectively arbitrary between the major key and its parallel minor. No test
-asserts this, because the margin is within `/fp:fast` rounding.
+asserts this, because the margin is within `/fp:fast` rounding. The dialog
+still suggests from the first note on purpose (6.7).
 
 ### 3.7 foobar2000 SDK 2026-12-03
 
@@ -749,8 +750,11 @@ Not verified in foobar2000: a drive whose input reports
   (3.10) and batch detection through the context menu (3.11) are tested
   automatically in throwaway installs through the `FMK_SELFTEST_*`
   self-test. The dialogs stay a manual check.
-- **6.7** Should the manual dialog wait for a second note before suggesting a
-  key (see 3.6)?
+- **6.7** *Closed 2026-12-23:* should the manual dialog wait for a second
+  note before suggesting a key (see 3.6)? No: it keeps suggesting from the
+  first note, so the user hears at once which tone was played. The
+  major/minor tie on one note is accepted; the second note settles it.
+  User decision.
 
 ## 7. Next steps
 
