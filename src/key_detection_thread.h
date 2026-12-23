@@ -30,6 +30,7 @@ private:
     size_t                        m_memory_count  = 0;  // ran out of memory (too many at once)
     bool                          m_one_at_a_time_slow = false;  // a slow drive overrode the setting
     size_t                        m_cue_unwritten = 0;  // auto-write on: CUE sheet tracks left out of it
+    size_t                        m_not_stored = 0;     // key detected, but nowhere to put it
 
     // Hint list built in run(), committed in on_done()
     metadb_hint_list_v3::ptr      m_hint_list;

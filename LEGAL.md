@@ -69,5 +69,7 @@ The built-in self-test writes a report file only when it is started on
 purpose, through `FMK_SELFTEST_*` environment variables (used by the
 project's test scripts).
 
-Audio samples used for testing during development are not part of this
-repository.
+The only audio files in this repository are short chord cadences generated
+for this project (`tests/fixtures/detect`); it holds no third-party
+recordings. Music used to try the component during development is not part
+of it.

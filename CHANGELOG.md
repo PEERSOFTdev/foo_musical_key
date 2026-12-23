@@ -14,6 +14,7 @@ Improvements:
 * The component package now includes its licence (LICENSE.txt) and LEGAL.md, which lists the third-party licences and states that the component collects no data.
 
 Fixes:
+* If a detected key cannot be stored because foobar2000 has not yet read a track's information, the summary now says so instead of dropping it silently.
 * Tracks from a separate .cue sheet are no longer written to by "Automatically write key tag to file" or "Write key tag to file": foobar2000 cannot store the key in the sheet, and the attempt also removed the key from its database. The key now stays there, and a message says so.
 * The ellipsis in "Detect key manually…" and in the progress window's title was stored in the system's legacy code page instead of UTF-8, so it could show or be read aloud wrongly.
 

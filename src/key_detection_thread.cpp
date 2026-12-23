@@ -111,6 +111,11 @@ void key_detection_thread::run(threaded_process_status& status, abort_callback& 
                 ++m_cue_unwritten;
             info.meta_set(tag_name, key_str.c_str());
             m_hint_list->add_hint_forced(track, info, track->get_filestats(), true);
+        } else if (!m_auto_write_snapshot
+                   || foo_musical_key::core::is_external_cue_path(track->get_path())) {
+            // No database entry to update and no file write to follow, so
+            // the key would be lost without a word.
+            ++m_not_stored;
         }
     }
 }
@@ -128,7 +133,8 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
 
     // Summary popup
     if (!was_aborted && (m_silence_count > 0 || m_error_count > 0 || m_memory_count > 0 ||
-                         m_skipped_count > 0 || m_one_at_a_time_slow || m_cue_unwritten > 0)) {
+                         m_skipped_count > 0 || m_one_at_a_time_slow || m_cue_unwritten > 0
+                         || m_not_stored > 0)) {
         pfc::string8 msg;
         const size_t failed = m_silence_count + m_error_count + m_memory_count;
         if (failed > 0) {
@@ -162,13 +168,20 @@ void key_detection_thread::on_done(HWND /*wnd*/, bool was_aborted) {
                 << (m_cue_unwritten == 1 ? " track" : " tracks")
                 << " from a .cue sheet: the key is in foobar2000's database only, not written to a file.";
         }
+        if (m_not_stored > 0) {
+            if (!msg.is_empty()) msg += "\n";
+            msg << pfc::format_uint(m_not_stored)
+                << (m_not_stored == 1 ? " track" : " tracks")
+                << ": the key was detected but not stored, because foobar2000 has not read the "
+                   "track's information yet; try again.";
+        }
         if (m_one_at_a_time_slow) {
             if (!msg.is_empty()) msg += "\n";
             msg << "Tracks were analysed one at a time, not as set in Preferences: "
                    "a selected track is on a drive that is slow to read in parallel (a CD, for example).";
         }
         popup_message::g_show(msg.get_ptr(), "Musical Key Analyser",
-                              m_error_count > 0 || m_memory_count > 0
+                              m_error_count > 0 || m_memory_count > 0 || m_not_stored > 0
                                   ? popup_message::icon_error
                                   : popup_message::icon_information);
     }

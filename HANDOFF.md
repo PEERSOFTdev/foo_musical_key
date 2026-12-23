@@ -791,11 +791,13 @@ both writers, automatic writing and "Write key tag to file", and a message
 says so. Embedded sheets keep the audio file's path and are still written.
 With the fix all 20 tracks kept their keys on 2.26.3 (x64, x86) and 1.6.20;
 with the check removed from the automatic writer the test failed on the four
-CUE tracks. Not verified: the menu command and both messages (the test only
-runs "Detect key" and reads no popups), and embedded sheets.
+CUE tracks. The menu command and both messages, which the test does not reach, passed
+the user's manual check (7). Not verified: embedded sheets.
 
 ## 4. Not verified
 
+- The summary line "detected but not stored" (bead fmk-ejg): never triggered
+  in foobar2000.
 - Tracks on a drive whose input reports `flag_parallel_reads_slow` (3.16).
 
 - Automatic tag writing to formats other than WAV, MP3, FLAC and M4A (those
@@ -876,12 +878,25 @@ runs "Detect key" and reads no popups), and embedded sheets.
    threads", the default, or 1 up to the logical processors; the user's
    decisions of 2026-12-22), checked by the user with NVDA; bead fmk-6sc
    is closed. Not released yet, like the streaming work above.
+   Release checks, 2026-12-23, x64 and x86 builds with all fixes: load,
+   settings, detection and memory checks passed on 2.26.3 (x64, x86) and
+   1.6.20; on the 136-track sample, three runs with 24 workers and runs with
+   2, 4 and 8 gave the same keys as one worker, with no crash. Times: first
+   run one worker 97.4 s, 2: 58.3 s, 4: 31.5 s, 8: 18.4 s; second run one
+   worker 177.6 s, 24: 19.6-19.9 s. The one-worker times differ that much
+   between the two runs, so the machine's speed varied and the second run's
+   ratio is not a measure of scaling.
+   Manual check by the user with the 1.3.0 test package (2026-12-23): all
+   steps passed (install through foobar2000's installer with settings kept,
+   the CUE tracks with and without automatic writing and "Write key tag to
+   file" with its message, an MP3, a real album). One real track was reported
+   as not decodable; foobar2000 itself could not process it either. Next:
+   `scripts/release.sh 1.3.0`.
 4. Listing on foobar2000.org (6.3). (`LEGAL.md` done 2026-12-23: licences
    read from vcpkg's `share/*/copyright` and `vcpkg.spdx.json` (FFTW:
    GPL-2.0-or-later), the SDK's licence files and the WTL 10.01 header
    `atlapp.h` (MS-PL, see 3.17); no network code in `src/`, checked by
    grep. Up to v1.2.1 the `.fb2k-component` held only the two DLLs, without
    the licence text the GPL asks for; `package.ps1` now adds `LICENSE.txt`
-   and `LEGAL.md` (archive listed, 2026-12-23). Not verified: installing
-   that package through foobar2000's own component installer, since the
-   test scripts copy the DLL directly.)
+   and `LEGAL.md` (archive listed, 2026-12-23). Installing that package through
+   foobar2000's own installer was checked by the user (above).)

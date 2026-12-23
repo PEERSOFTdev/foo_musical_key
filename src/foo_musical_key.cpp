@@ -5,6 +5,8 @@ DECLARE_COMPONENT_VERSION(
     "1.2.1",
     "Detects the musical key of selected tracks using libkeyfinder\n"
     "and writes the result to the foobar2000 metadata database.\n\n"
+    "v1.3: Parallel analysis (\"Tracks analysed at once\"); much lower memory use;\n"
+    "      .cue sheet tracks are never written to.\n"
     "v1.2: Standard (sharps) notation preset; Custom key codes; skip-existing-tag\n"
     "      preference; auto-write to file after detection.\n"
     "v1.1: Manual key detection via MIDI keyboard piano dialog.\n"

@@ -36,7 +36,7 @@ Package output: `dist\foo_musical_key-<version>.fb2k-component`
 - **Two projects** — the component (`foo_musical_key.vcxproj`, source in `src/`) and the unit tests (`tests/foo_musical_key_tests.vcxproj`), both in one `.sln`
 - **Tests** — doctest console program `foo_musical_key_tests.exe`, built next to the component DLL. `scripts/run-tests.ps1` fails on any build error, any warning in `src\` or `tests\`, any failed test, or a test-case count other than `$ExpectedTestCases` — update that constant whenever tests are added or removed. The test project compiles at `/W4` with warnings as errors.
 - **No linter, formatter, or typecheck** — C++ MSVC project, none configured
-- **Version source of truth** — `DECLARE_COMPONENT_VERSION` in `src/foo_musical_key.cpp:5` (currently `1.2.0`)
+- **Version source of truth** — `DECLARE_COMPONENT_VERSION` in `src/foo_musical_key.cpp:5`; `scripts/release.sh` sets it
 - **Default tag name** — `Initial Key` (constant `kDefaultTagName` in `src/preferences.h`)
 - **Native code** — C++20 (required by the foobar2000 SDK since 2026-09-16), Windows-only, Win32 dialogs, `midiOut*` API
 
