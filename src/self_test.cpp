@@ -27,11 +27,18 @@
 //   fixed non-default values below, so a later run (possibly with another
 //   build) can check they survived.
 // - FMK_SELFTEST_DETECT_DIR=<folder>, together with the report: load the
-//   *.wav files in <folder> into foobar2000's database, run the context menu
+//   *.wav and *.mp3 files in <folder> into foobar2000's database, run the context menu
 //   command "Detect key" on them by its GUID, exactly as a user would, wait
 //   until every file has the key tag (or a watchdog expires), and add one
 //   "detect=<file name>|<tag value as hex>" line per file plus
 //   "detect_complete=1|0" to the report (scripts\fb2k-detect-test.ps1).
+//   With FMK_SELFTEST_DETECT_AUTO_WRITE=1, first turn on "Automatically
+//   write key tag to file after detection", and once the database has every
+//   key, also read each file's tag back from the file on disk (not from the
+//   database, which has the key whether or not the file write worked) until
+//   it matches the database or the watchdog expires: one
+//   "detect_file=<file name>|<tag value in the file as hex>" line per file
+//   plus "detect_file_complete=1|0".
 // - FMK_SELFTEST_COMPARE_DIR=<folder>, together with the report: decode every
 //   file below <folder> that foobar2000 can play (first subsong only) and
 //   analyse it both whole-track and in chunks, reading the files only (no
@@ -131,12 +138,77 @@ struct DetectCheck {
     std::vector<std::string> names;       // file names, parallel to tracks
     ULONGLONG                deadline = 0;
     unsigned                 batches_before = 0;  // key_detection_thread::finished_batches() at start
+    bool                     verify_files = false; // FMK_SELFTEST_DETECT_AUTO_WRITE=1
+    std::string              detect_lines;         // database phase result, once over
+    std::vector<std::string> db_values;            // tag values in the database, parallel to tracks
+    t_int32                  auto_write_before = 0; // restored after the file phase
 };
 DetectCheck* g_detect = nullptr;
 
 // Generous: a 12 s test file takes well under a second; the watchdog only
 // guarantees a report (detect_complete=0) instead of a hang.
 constexpr ULONGLONG kDetectWatchdogMs = 120000;
+
+// The tag as stored in the file itself: a fresh info reader opens the file,
+// bypassing foobar2000's database. The read lock is what foobar2000's own tag
+// writing respects, so this check cannot make the write it is checking fail
+// with a sharing violation. Worker thread only: waiting for the lock on the
+// main thread could deadlock against the writer.
+bool read_tag_from_file(const metadb_handle_ptr& track, const char* tag,
+                        std::string& value, std::string& error) {
+    try {
+        abort_callback_dummy abort;
+        const file_lock_ptr lock = file_lock_manager::get()->acquire_read(track->get_path(), abort);
+        service_ptr_t<input_info_reader> reader;
+        input_entry::g_open_for_info_read(reader, nullptr, track->get_path(), abort);
+        file_info_impl info;
+        reader->get_info(track->get_subsong_index(), info, abort);
+        const char* found = info.meta_get(tag, 0);
+        value = found ? found : "";
+        return true;
+    } catch (const std::exception& e) {
+        error = e.what();
+        return false;
+    }
+}
+
+void finish_detect_check(std::string tail) {
+    std::string report = g_detect->report + g_detect->detect_lines + tail;
+    const std::wstring path = g_detect->report_path;
+    // Leave the test profile as it was found: foobar2000 saves the setting on
+    // exit, and a later manual "Detect key" there must not write files.
+    if (g_detect->verify_files) foo_musical_key::cfg_auto_write = g_detect->auto_write_before;
+    delete g_detect;
+    g_detect = nullptr;
+    finish(path, report);
+}
+
+// File phase: on a worker thread, reads every file until each carries the key
+// the database has, or the watchdog expires, then finishes on the main thread.
+void start_file_check() {
+    const DetectCheck& check = *g_detect;
+    fb2k::splitTask([tracks = check.tracks, names = check.names, expected = check.db_values,
+                     tag = effective_tag_name(), deadline = check.deadline] {
+        bool all = false;
+        std::string lines;
+        for (;;) {
+            all = true;
+            lines.clear();
+            for (t_size i = 0; i < tracks.get_count(); ++i) {
+                std::string value, error;
+                const bool read = read_tag_from_file(tracks[i], tag, value, error);
+                if (!read || value != expected[i]) all = false;
+                lines += "detect_file=" + names[i] + "|" + hex(value) + "\n";
+                if (!read) lines += "detect_file_error=" + names[i] + ": " + error + "\n";
+            }
+            if (all || GetTickCount64() >= deadline) break;
+            Sleep(250);
+        }
+        fb2k::inMainThread([tail = std::string("detect_file_complete=") + (all ? "1" : "0") + "\n" + lines] {
+            finish_detect_check(tail);
+        });
+    });
+}
 
 // Main-thread timer: finishes once every file has the key tag or the
 // watchdog expires.
@@ -145,32 +217,47 @@ void CALLBACK poll_detection(HWND, UINT, UINT_PTR timer, DWORD) {
     const pfc::string8 tag = effective_tag_name();
     bool all = true;
     std::string lines;
+    std::vector<std::string> values;
     for (t_size i = 0; i < check.tracks.get_count(); ++i) {
         file_info_impl info;
         const char* value = check.tracks[i]->get_info(info) ? info.meta_get(tag, 0) : nullptr;
         if (value == nullptr) all = false;
+        values.push_back(value ? value : "");
         lines += "detect=" + check.names[i] + "|" + (value ? hex(value) : std::string()) + "\n";
     }
     // Done when every file has its tag, when the batch has finished anyway
     // (some file got no key), or when the watchdog expires.
     const bool batch_over = key_detection_thread::finished_batches() > check.batches_before;
-    if (!all && !batch_over && GetTickCount64() < check.deadline) return;
+    const bool waiting = GetTickCount64() < check.deadline;
+    // Auto-write starts only when the batch ends (key_detection_thread::
+    // on_done), so the file phase waits for that even with every key in.
+    if (!batch_over && waiting && (!all || check.verify_files)) return;
     KillTimer(nullptr, timer);
-    std::string report = check.report;
-    report += std::string("detect_complete=") + (all ? "1" : "0") + "\n" + lines;
-    const std::wstring path = check.report_path;
-    delete g_detect;
-    g_detect = nullptr;
-    finish(path, report);
+    check.detect_lines = std::string("detect_complete=") + (all ? "1" : "0") + "\n" + lines;
+    if (!check.verify_files) {
+        finish_detect_check("");
+        return;
+    }
+    if (!all || !batch_over) {
+        finish_detect_check(std::string("detect_file_complete=0\ndetect_file_error=no file was read: ")
+                            + (batch_over ? "some file got no key" : "the batch did not finish in time") + "\n");
+        return;
+    }
+    check.db_values = std::move(values);
+    // A fresh watchdog for the writing, which runs after detection.
+    check.deadline = GetTickCount64() + kDetectWatchdogMs;
+    start_file_check();
 }
 
 // Starts the detection check; the report is finished later by poll_detection.
 void start_detect_check(const std::wstring& report_path, std::string report,
-                        const std::wstring& folder) {
+                        const std::wstring& folder, t_int32 auto_write_before) {
     std::vector<std::wstring> files;
-    WIN32_FIND_DATAW found = {};
-    const HANDLE search = FindFirstFileW((folder + L"\\*.wav").c_str(), &found);
-    if (search != INVALID_HANDLE_VALUE) {
+    // WAV and MP3, because each format has its own tag writer.
+    for (const wchar_t* pattern : { L"\\*.wav", L"\\*.mp3" }) {
+        WIN32_FIND_DATAW found = {};
+        const HANDLE search = FindFirstFileW((folder + pattern).c_str(), &found);
+        if (search == INVALID_HANDLE_VALUE) continue;
         do {
             if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) files.push_back(found.cFileName);
         } while (FindNextFileW(search, &found));
@@ -178,7 +265,7 @@ void start_detect_check(const std::wstring& report_path, std::string report,
     }
     std::sort(files.begin(), files.end());
     if (files.empty()) {
-        finish(report_path, report + "detect_complete=0\ndetect_error=no .wav files in the folder\n");
+        finish(report_path, report + "detect_complete=0\ndetect_error=no .wav or .mp3 files in the folder\n");
         return;
     }
 
@@ -193,6 +280,9 @@ void start_detect_check(const std::wstring& report_path, std::string report,
         check->tracks.add_item(handle);
         check->names.push_back(pfc::stringcvt::string_utf8_from_wide(name.c_str()).get_ptr());
     }
+    // run_self_test has turned on auto-write already for this case.
+    check->verify_files = environment_value(L"FMK_SELFTEST_DETECT_AUTO_WRITE") == L"1";
+    check->auto_write_before = auto_write_before;
     g_detect = check;
 
     // The detection thread writes its result only for tracks whose info
@@ -525,6 +615,14 @@ void run_self_test(const std::wstring& report_path) {
         cfg_analysis_threads = static_cast<t_int32>(kSeedAnalysisThreads);
         cfg_custom_codes = core::serialize_custom_codes(seed_custom_codes()).c_str();
     }
+    // Before the report, so that it shows auto_write=1; the detection thread
+    // snapshots the setting when "Detect key" starts. Only for runs with
+    // FMK_SELFTEST_DETECT_DIR (the detection and memory tests); a variable
+    // left over in a shell would therefore reach fb2k-memory-test.ps1 too.
+    const t_int32 auto_write_before = static_cast<t_int32>(cfg_auto_write.get());
+    if (!environment_value(L"FMK_SELFTEST_DETECT_DIR").empty()
+        && environment_value(L"FMK_SELFTEST_DETECT_AUTO_WRITE") == L"1")
+        cfg_auto_write = 1;
 
     std::string report;
     report += "fb2k_version=" + std::string(core_version_info::g_get_version_string()) + "\n";
@@ -550,7 +648,7 @@ void run_self_test(const std::wstring& report_path) {
 
     const std::wstring detect_dir = environment_value(L"FMK_SELFTEST_DETECT_DIR");
     if (!detect_dir.empty()) {
-        start_detect_check(report_path, std::move(report), detect_dir);
+        start_detect_check(report_path, std::move(report), detect_dir, auto_write_before);
         return;
     }
 
