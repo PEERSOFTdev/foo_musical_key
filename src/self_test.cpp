@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -27,10 +28,12 @@
 //   fixed non-default values below, so a later run (possibly with another
 //   build) can check they survived.
 // - FMK_SELFTEST_DETECT_DIR=<folder>, together with the report: load the
-//   *.wav and *.mp3 files in <folder> into foobar2000's database, run the context menu
+//   *.wav, *.mp3, *.flac and *.m4a files and the tracks of *.cue sheets (an
+//   audio file named like a sheet is left to the sheet) in <folder> into foobar2000's database, run the context menu
 //   command "Detect key" on them by its GUID, exactly as a user would, wait
 //   until every file has the key tag (or a watchdog expires), and add one
-//   "detect=<file name>|<tag value as hex>" line per file plus
+//   "detect=<file name>|<tag value as hex>" line per track (a CUE track is
+//   named "<sheet name>:<n>") plus
 //   "detect_complete=1|0" to the report (scripts\fb2k-detect-test.ps1).
 //   With FMK_SELFTEST_DETECT_AUTO_WRITE=1, first turn on "Automatically
 //   write key tag to file after detection", and once the database has every
@@ -249,36 +252,64 @@ void CALLBACK poll_detection(HWND, UINT, UINT_PTR timer, DWORD) {
     start_file_check();
 }
 
+std::vector<std::wstring> list_files(const std::wstring& folder, const wchar_t* pattern) {
+    std::vector<std::wstring> names;
+    WIN32_FIND_DATAW found = {};
+    const HANDLE search = FindFirstFileW((folder + pattern).c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) return names;
+    do {
+        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) names.push_back(found.cFileName);
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+    return names;
+}
+
+// The number of TRACK lines of a CUE sheet.
+unsigned count_cue_tracks(const std::wstring& path) {
+    std::ifstream sheet(path.c_str());
+    unsigned tracks = 0;
+    for (std::string line; std::getline(sheet, line);) {
+        const size_t start = line.find_first_not_of(" \t");
+        if (start != std::string::npos && line.compare(start, 6, "TRACK ") == 0) ++tracks;
+    }
+    return tracks;
+}
+
 // Starts the detection check; the report is finished later by poll_detection.
 void start_detect_check(const std::wstring& report_path, std::string report,
                         const std::wstring& folder, t_int32 auto_write_before) {
     std::vector<std::wstring> files;
-    // WAV and MP3, because each format has its own tag writer.
-    for (const wchar_t* pattern : { L"\\*.wav", L"\\*.mp3" }) {
-        WIN32_FIND_DATAW found = {};
-        const HANDLE search = FindFirstFileW((folder + pattern).c_str(), &found);
-        if (search == INVALID_HANDLE_VALUE) continue;
-        do {
-            if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) files.push_back(found.cFileName);
-        } while (FindNextFileW(search, &found));
-        FindClose(search);
+    // Several formats, because each has its own tag writer.
+    for (const wchar_t* pattern : { L"\\*.wav", L"\\*.mp3", L"\\*.flac", L"\\*.m4a", L"\\*.cue" }) {
+        for (const std::wstring& name : list_files(folder, pattern)) files.push_back(name);
     }
     std::sort(files.begin(), files.end());
     if (files.empty()) {
-        finish(report_path, report + "detect_complete=0\ndetect_error=no .wav or .mp3 files in the folder\n");
+        finish(report_path, report + "detect_complete=0\ndetect_error=no audio files in the folder\n");
         return;
     }
 
     auto check = new DetectCheck;
     check->report_path = report_path;
     check->report = std::move(report);
+    const std::vector<std::wstring> sheets = list_files(folder, L"\\*.cue");
     for (const std::wstring& name : files) {
+        const std::wstring stem = name.substr(0, name.rfind(L'.'));
+        const bool is_sheet = std::find(sheets.begin(), sheets.end(), name) != sheets.end();
+        // The image of a CUE sheet is tested through the sheet's tracks.
+        if (!is_sheet && std::find(sheets.begin(), sheets.end(), stem + L".cue") != sheets.end()) continue;
         pfc::string8 canonical;
         filesystem::g_get_canonical_path(pfc::stringcvt::string_utf8_from_wide((folder + L"\\" + name).c_str()), canonical);
-        metadb_handle_ptr handle;
-        metadb::get()->handle_create(handle, make_playable_location(canonical, 0));
-        check->tracks.add_item(handle);
-        check->names.push_back(pfc::stringcvt::string_utf8_from_wide(name.c_str()).get_ptr());
+        const std::string utf8_name = pfc::stringcvt::string_utf8_from_wide(name.c_str()).get_ptr();
+        // A sheet's tracks are its subsongs 1, 2, ...; other files have one, 0.
+        const unsigned tracks = is_sheet ? count_cue_tracks(folder + L"\\" + name) : 1;
+        for (unsigned t = 0; t < tracks; ++t) {
+            const unsigned subsong = is_sheet ? t + 1 : 0;
+            metadb_handle_ptr handle;
+            metadb::get()->handle_create(handle, make_playable_location(canonical, subsong));
+            check->tracks.add_item(handle);
+            check->names.push_back(is_sheet ? utf8_name + ":" + std::to_string(subsong) : utf8_name);
+        }
     }
     // run_self_test has turned on auto-write already for this case.
     check->verify_files = environment_value(L"FMK_SELFTEST_DETECT_AUTO_WRITE") == L"1";

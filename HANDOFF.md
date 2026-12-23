@@ -286,7 +286,8 @@ report written during a run fails it and is quoted.
 ### 3.11 "Detect key" works inside foobar2000 2.26.3 and 1.6.20
 
 - `scripts/fb2k-detect-test.ps1` writes four 12-second WAV files (and, since
-  2026-12-23, adds the same four as MP3 from `tests/fixtures/detect`) with the
+  2026-12-23, adds the same four as MP3, FLAC and M4A from `tests/fixtures/detect`, and
+  a CUE sheet over one image) with the
   unit tests' cadence signal (C major, A minor, Eb major, F# minor; C# in
   the script, kept in step with `tests/synth.h` by hand) and starts each
   throwaway foobar2000 with `FMK_SELFTEST_DETECT_DIR`. The self-test loads
@@ -324,7 +325,14 @@ report written during a run fails it and is quoted.
   Extended the same day to MP3, because each format has its own tag writer:
   after the fix of 3.18, three full runs in a row passed with all 8 files
   (4 WAV, 4 MP3) on all three targets, both database-only and written to
-  the files. Not covered: formats other than WAV and MP3. The component's call
+  the files.
+  Then extended to FLAC and M4A, and to a CUE sheet over one WAV image: the
+  four formats (16 files) passed on all three targets, and all 20 tracks got
+  the right key in the database. Tag names in the files: `TKEY` in WAV and
+  MP3, `Initial Key` in FLAC and M4A (read with `ffprobe`; whether DJ
+  software reads that name is not checked). Automatic writing for CUE tracks
+  fails (3.19). Not covered: other formats, embedded cue sheets and chapters.
+  The component's call
   (`update_info_async`) is the same, but each format's own tag writer does
   the writing, and those were not exercised. The files are read under a
   `file_lock_manager` read lock on a worker thread, so the check cannot
@@ -765,12 +773,25 @@ Then `fb2k-detect-test.ps1` with 8 files passed three times in a row on
 2.26.3 x64, x86 and 1.6.20 x86. No automated test guards the two calls: it
 would need a process that has analysed nothing yet.
 
+### 3.19 Automatic writing and external CUE sheets (2026-12-23)
+
+`fb2k-detect-test.ps1` with `album.cue` (four tracks over `album.wav`), the
+tracks addressed as the `.cue` path with subsongs 1-4: the database-only run
+gave all four the right key. With automatic writing on (2.26.3 x64, twice),
+`album.cue` and `album.wav` stayed unchanged and the four tracks had no key
+in the database once the batch was over, while the other 16 files were
+written. foobar2000's console showed nothing to the self-test. Probably
+foobar2000 does not write tags of an external sheet and reloads the track's
+info from the sheet; that is inferred, not confirmed. Not tried: a sheet
+added to a playlist by hand, x86 and 1.6, v1.2.1, and "Write key tag to
+file". The script leaves CUE tracks out of the writing run and says so.
+
 ## 4. Not verified
 
 - Tracks on a drive whose input reports `flag_parallel_reads_slow` (3.16).
 
-- Automatic tag writing to formats other than WAV and MP3 (those two are
-  checked, 3.11).
+- Automatic tag writing to formats other than WAV, MP3, FLAC and M4A (those
+  are checked, 3.11), and to embedded cue sheets; external ones fail (3.19).
 - Migration from v1.2.0 with the released v1.2.0 DLL itself (it has no
   self-test to seed settings); the stand-in build in 3.10 stores them the
   same way.

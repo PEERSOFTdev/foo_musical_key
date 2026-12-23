@@ -27,3 +27,5 @@
 *.zip binary
 *.fb2k-component binary
 *.mp3 binary
+*.flac binary
+*.m4a binary

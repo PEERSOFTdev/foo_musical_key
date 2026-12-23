@@ -12,7 +12,9 @@
        i-iv-V-i) cadences in C major, A minor, Eb major and F# minor, the same
        signal as the unit tests' tests/synth.h, into
        <fb2k-test>\musical-key\detect-audio, and adds the same four cadences as
-       MP3 from tests\fixtures\detect (eight files in all).
+       MP3, FLAC and M4A from tests\fixtures\detect, and album.wav with
+       album.cue, one track per cadence (20 tracks in all; the writing run
+       leaves out the 4 CUE tracks, HANDOFF.md 3.19).
     2. For each target: resets the test install's profile (default settings:
        tag "Initial Key", Standard (flats) notation, no automatic file
        writing), installs the built component and starts foobar2000 minimised
@@ -78,30 +80,69 @@ $Cases = @(
     @{ Name = 'f-sharp-minor';  Tonic = 6; Minor = $true;  Expected = 'Gbm' }
 )
 
-# Every case as WAV and as MP3: each format has its own tag writer. The WAVs
-# are generated on each run; the MP3s are the same cadences, encoded once and
-# kept in the repository so that no encoder is needed here:
+# Every case as WAV, MP3, FLAC and M4A (each format has its own tag writer),
+# and once more as a track of a CUE sheet over one image (several tracks share
+# one file). The WAVs, the image and the sheet are generated on each run; the
+# others are the same cadences, encoded once and kept in the repository so
+# that no encoder is needed here:
 #   ffmpeg -i <case>.wav -map_metadata -1 -fflags +bitexact -flags:a +bitexact
-#     -c:a libmp3lame -b:a 64k -id3v2_version 0 -write_id3v1 0 <case>.mp3
-$Mp3Fixtures = Join-Path $repoRoot 'tests\fixtures\detect'
+# followed by
+#   -c:a libmp3lame -b:a 64k -id3v2_version 0 -write_id3v1 0 <case>.mp3
+#   -ar 22050 -c:a flac -compression_level 12 <case>.flac
+#   -c:a aac -b:a 64k <case>.m4a
+$Fixtures = Join-Path $repoRoot 'tests\fixtures\detect'
 $Files = @(foreach ($c in $Cases) {
-    foreach ($ext in 'wav', 'mp3') { @{ File = "$($c.Name).$ext"; Expected = $c.Expected } }
+    foreach ($ext in 'wav', 'mp3', 'flac', 'm4a') { @{ File = "$($c.Name).$ext"; Expected = $c.Expected } }
 })
+# Track n of album.cue is the n-th case; the self-test names it "album.cue:n".
+$n = 0
+$Files += @(foreach ($c in $Cases) { $n++; @{ File = "album.cue:$n"; Expected = $c.Expected } })
 
 function ConvertTo-Hex([string]$text) {
     return -join ([Text.Encoding]::UTF8.GetBytes($text) | ForEach-Object { $_.ToString('x2') })
 }
 
-function New-TestAudio([string]$folder = 'detect-audio') {
+# album.wav, the cases' WAVs one after another, and album.cue with one track
+# per case. FmkCadence writes a plain 44-byte header and 16-bit mono.
+function New-TestAlbum([string]$dir) {
+    $image = [IO.MemoryStream]::new()
+    $sheet = @('FILE "album.wav" WAVE')
+    $header = $null
+    $n = 0
+    foreach ($c in $Cases) {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $dir "$($c.Name).wav"))
+        if (-not $header) { $header = [byte[]]$bytes[0..43]; $image.Write($header, 0, 44) }
+        $n++
+        $seconds = [int](($image.Length - 44) / (44100 * 2))
+        $sheet += "  TRACK $($n.ToString('00')) AUDIO"
+        $sheet += "    INDEX 01 $(([int][Math]::Floor($seconds / 60)).ToString('00')):$(($seconds % 60).ToString('00')):00"
+        $image.Write($bytes, 44, $bytes.Length - 44)
+    }
+    $all = $image.ToArray()
+    [BitConverter]::GetBytes([uint32]($all.Length - 8)).CopyTo($all, 4)
+    [BitConverter]::GetBytes([uint32]($all.Length - 44)).CopyTo($all, 40)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'album.wav'), $all)
+    Set-Content (Join-Path $dir 'album.cue') $sheet -Encoding ascii
+}
+
+# The CUE album is left out of the automatic-writing run: there its tracks got
+# no tag in the files and lost the key in the database too, for a reason not
+# yet confirmed (HANDOFF.md 3.19).
+function Get-CheckedFiles([bool]$album) {
+    return @($Files | Where-Object { $album -or $_.File -notlike 'album.cue:*' })
+}
+
+function New-TestAudio([string]$folder = 'detect-audio', [bool]$album = $true) {
     $dir = Join-Path $Root "musical-key\$folder"
     # Fresh every run, so no stale file can carry a tag from earlier runs.
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
     New-Item -ItemType Directory -Path $dir | Out-Null
     foreach ($c in $Cases) {
         [FmkCadence]::WriteWav((Join-Path $dir "$($c.Name).wav"), $c.Tonic, $c.Minor, $CadenceRepeats)
-        Copy-Item (Join-Path $Mp3Fixtures "$($c.Name).mp3") $dir
+        foreach ($ext in 'mp3', 'flac', 'm4a') { Copy-Item (Join-Path $Fixtures "$($c.Name).$ext") $dir }
     }
-    & $log "prepared $($Files.Count) test files in $dir"
+    if ($album) { New-TestAlbum $dir }
+    & $log "prepared $(@(Get-CheckedFiles $album).Count) test tracks in $dir"
     return $dir
 }
 
@@ -116,9 +157,9 @@ function Read-ReportLines([string]$name, [string]$prefix) {
 }
 
 # Every case's file must have the expected key in $results (file -> hex).
-function Get-WrongKeys([hashtable]$results) {
+function Get-WrongKeys([hashtable]$results, [object[]]$checked) {
     $wrong = @()
-    foreach ($c in $Files) {
+    foreach ($c in $checked) {
         $got = $results[$c.File]
         if ($got -ne (ConvertTo-Hex $c.Expected)) {
             $text = if ($got) { [Text.Encoding]::UTF8.GetString([Convert]::FromHexString($got)) } else { '(no tag)' }
@@ -141,41 +182,41 @@ function Test-Detection([string]$name, [string]$audio, [bool]$autoWrite) {
     $report = Invoke-Fb2kSelfTest -Root $Root -Name $name -Environment $environment -TimeoutSeconds $TimeoutSeconds -Log $log
     if ($report['detect_error']) { throw "$name`: $($report['detect_error'])" }
 
-    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect'))
+    $checked = Get-CheckedFiles (-not $autoWrite)
+    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect') $checked)
     if ($report['detect_complete'] -ne '1' -or $wrong.Count -gt 0) {
         throw "$name ($mode): detect_complete=$($report['detect_complete']); " + ($wrong -join '; ')
     }
     $keys = @($Cases | ForEach-Object { $_.Expected }) -join ', '
     if (-not $autoWrite) {
         if ($report['auto_write'] -ne '0') { throw "$name`: auto_write=$($report['auto_write']), expected the default 0" }
-        & $log "$name`: all $($Files.Count) files got the expected key in the database ($keys)."
+        & $log "$name`: all $($checked.Count) tracks got the expected key in the database ($keys)."
         return
     }
     if ($report['auto_write'] -ne '1') { throw "$name`: auto_write=$($report['auto_write']), expected 1" }
-    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect_file'))
+    $wrong = @(Get-WrongKeys (Read-ReportLines $name 'detect_file') $checked)
     if ($report['detect_file_complete'] -ne '1' -or $wrong.Count -gt 0) {
         $errors = @(Get-Content (Join-Path (Get-Fb2kInstall $Root $name) 'fmk-selftest.txt') -Encoding UTF8 | Where-Object { $_ -like 'detect_file_error=*' })
         throw "$name ($mode): detect_file_complete=$($report['detect_file_complete']); in the files: " + (@($wrong) + $errors -join '; ')
     }
-    & $log "$name`: all $($Files.Count) files carry the expected key in the file itself ($keys)."
+    & $log "$name`: all $($checked.Count) files carry the expected key in the file itself ($keys)."
 }
 
 # Size and modification time of each test file, to show that a
 # database-only run left the files alone.
 function Get-FileStamps([string]$audio) {
     $stamps = @{}
-    foreach ($c in $Files) {
-        $item = Get-Item (Join-Path $audio $c.File)
-        $stamps[$c.File] = "$($item.Length) bytes, modified $($item.LastWriteTimeUtc.ToString('o'))"
+    foreach ($item in Get-ChildItem $audio -File) {
+        $stamps[$item.Name] = "$($item.Length) bytes, modified $($item.LastWriteTimeUtc.ToString('o'))"
     }
     return $stamps
 }
 
 function Assert-Untouched([string]$name, [string]$audio, [hashtable]$before) {
     $after = Get-FileStamps $audio
-    foreach ($c in $Files) {
-        if ($after[$c.File] -ne $before[$c.File]) {
-            throw "$name`: $($c.File) was changed without automatic writing ($($before[$c.File]) -> $($after[$c.File]))"
+    foreach ($file in $before.Keys) {
+        if ($after[$file] -ne $before[$file]) {
+            throw "$name`: $file was changed without automatic writing ($($before[$file]) -> $($after[$file]))"
         }
     }
 }
@@ -191,8 +232,9 @@ foreach ($name in $Target) {
         Assert-Untouched $name $audio $stamps
         # Fresh files per target: tags written by one foobar2000 must not
         # carry over to the next.
-        Test-Detection $name (New-TestAudio 'detect-audio-write') $true
+        Test-Detection $name (New-TestAudio 'detect-audio-write' $false) $true
+        & $log "$name`: not checked: automatic writing for CUE sheet tracks (known problem, HANDOFF.md 3.19)."
     }
     catch { Finish $false "FAILED: $($_.Exception.Message)" }
 }
-Finish $true "PASSED: Detect key works inside foobar2000, with and without automatic writing to files ($($Target -join ', '))."
+Finish $true "PASSED: Detect key works inside foobar2000, with and without automatic writing to files; writing for CUE sheet tracks not checked ($($Target -join ', '))."
