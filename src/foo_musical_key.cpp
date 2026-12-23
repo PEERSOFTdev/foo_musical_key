@@ -2,7 +2,7 @@
 
 DECLARE_COMPONENT_VERSION(
     "Musical Key Analyser",
-    "1.2.1",
+    "1.3.0",
     "Detects the musical key of selected tracks using libkeyfinder\n"
     "and writes the result to the foobar2000 metadata database.\n\n"
     "v1.3: Parallel analysis (\"Tracks analysed at once\"); much lower memory use;\n"
